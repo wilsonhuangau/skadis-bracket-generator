@@ -13,6 +13,7 @@ import {
 import {
     BOARD, alignWallItems, clampWallPosition, findWallPlacement, isValidWallMount, itemExtents, snapWallMount, wallItemOverlaps,
 } from '../src/wall.js';
+import { rawString, translationKeys } from '../src/i18n.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const wasmPath = path.resolve(here, '../node_modules/manifold-3d/manifold.wasm');
@@ -236,6 +237,17 @@ ok(levelAligned.every((u) => {
     const it = wallItems.find((w) => w.id === u.id);
     return isValidWallMount(it.result.layout, u.x, u.z, wallBoardZBase) && Math.abs(u.x - it.x) <= 20 + 1e-6;
 }), 'align level snaps x parity to keep hooks on slots');
+
+// Localization key parity
+const zhKeys = translationKeys('zh');
+const enKeys = translationKeys('en');
+ok(zhKeys.length === enKeys.length, 'zh and en dictionaries have the same key count');
+for (const key of zhKeys) {
+    ok(enKeys.includes(key), `en dictionary has key ${key}`);
+    const placeholders = (s) => [...String(s ?? '').matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(',');
+    ok(placeholders(rawString(key, 'zh')) === placeholders(rawString(key, 'en')),
+        `placeholders match for ${key}`);
+}
 
 // Summary for humans
 console.log(`Geometry checks: ${checks - failures}/${checks} passed, ${failures} failed.`);

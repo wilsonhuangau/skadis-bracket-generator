@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#f4f1ec" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <title>洞洞板支架生成器 · IKEA SKÅDIS STL</title>
-    <meta name="description" content="输入物品宽度和深度，为 IKEA SKÅDIS 宜家洞洞板生成极简挂钩、简约双板或全支撑托架的 3D 打印 STL 文件。" />
+    <meta name="description" content="输入物品宽度、深度和高度，为 IKEA SKÅDIS 宜家洞洞板生成极简挂钩、简约双板或全支撑托架的 3D 打印 STL 文件，并支持多物品上墙模拟。" />
   </head>
   <body>
     <div id="app">
@@ -24,58 +24,61 @@
             </svg>
           </div>
           <div>
-            <h1>洞洞板支架生成器</h1>
-            <p>IKEA SKÅDIS · 输入物品尺寸，下载可打印 STL</p>
+            <h1 data-i18n="brand.title">洞洞板支架生成器</h1>
+            <p data-i18n="brand.subtitle">IKEA SKÅDIS · 输入物品尺寸，下载可打印 STL</p>
           </div>
         </div>
-        <div class="top-meta" aria-label="特点">
-          <span class="meta-pill">本地生成</span>
-          <span class="meta-pill">无需上传</span>
-          <a class="meta-link" href="https://github.com/wilsonhuangau/skadis-bracket-generator" target="_blank" rel="noopener noreferrer" aria-label="在 GitHub 查看源码">
-            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.2a6.8 6.8 0 0 0-2.15 13.25c.34.06.47-.15.47-.33v-1.16c-1.9.41-2.3-.92-2.3-.92-.31-.79-.76-1-.76-1-.62-.43.05-.42.05-.42.69.05 1.05.71 1.05.71.61 1.04 1.6.74 1.99.57.06-.44.24-.74.43-.91-1.52-.17-3.12-.76-3.12-3.38 0-.75.27-1.36.71-1.84-.07-.17-.31-.87.07-1.81 0 0 .58-.19 1.9.7a6.55 6.55 0 0 1 3.46 0c1.32-.89 1.9-.7 1.9-.7.38.94.14 1.64.07 1.81.44.48.71 1.09.71 1.84 0 2.63-1.6 3.21-3.13 3.38.25.21.47.63.47 1.28v1.9c0 .18.12.4.47.33A6.8 6.8 0 0 0 8 1.2Z" fill="currentColor"/></svg>
-            GitHub
-          </a>
+        <div class="top-right">
+          <div class="top-meta" data-i18n-aria="top.highlights" aria-label="特点">
+            <span class="meta-pill" data-i18n="top.local">本地生成</span>
+            <span class="meta-pill" data-i18n="top.noUpload">无需上传</span>
+            <a class="meta-link" href="https://github.com/wilsonhuangau/skadis-bracket-generator" target="_blank" rel="noopener noreferrer" data-i18n-aria="top.github" aria-label="在 GitHub 查看源码">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.2a6.8 6.8 0 0 0-2.15 13.25c.34.06.47-.15.47-.33v-1.16c-1.9.41-2.3-.92-2.3-.92-.31-.79-.76-1-.76-1-.62-.43.05-.42.05-.42.69.05 1.05.71 1.05.71.61 1.04 1.6.74 1.99.57.06-.44.24-.74.43-.91-1.52-.17-3.12-.76-3.12-3.38 0-.75.27-1.36.71-1.84-.07-.17-.31-.87.07-1.81 0 0 .58-.19 1.9.7a6.55 6.55 0 0 1 3.46 0c1.32-.89 1.9-.7 1.9-.7.38.94.14 1.64.07 1.81.44.48.71 1.09.71 1.84 0 2.63-1.6 3.21-3.13 3.38.25.21.47.63.47 1.28v1.9c0 .18.12.4.47.33A6.8 6.8 0 0 0 8 1.2Z" fill="currentColor"/></svg>
+              GitHub
+            </a>
+          </div>
+          <button type="button" class="lang-btn" id="langToggle" aria-label="切换语言">EN</button>
         </div>
       </header>
 
       <main class="app">
-        <aside class="panel" aria-label="参数设置">
+        <aside class="panel" data-i18n-aria="params.aria" aria-label="参数设置">
           <div class="panel-scroll">
             <section class="card">
               <div class="card-head">
                 <span class="step">01</span>
-                <h2>物品尺寸</h2>
-                <span class="head-hint">按物品底面填写</span>
+                <h2 data-i18n="dims.title">物品尺寸</h2>
+                <span class="head-hint" data-i18n="dims.hint">按物品底面填写</span>
               </div>
               <div class="dims">
                 <label class="field" for="width">
-                  <span class="field-label">宽度 <em>沿洞洞板</em></span>
+                  <span class="field-label"><span data-i18n="dims.width">宽度</span> <em data-i18n="dims.widthHint">沿洞洞板</em></span>
                   <span class="input-wrap">
                     <input id="width" type="number" inputmode="decimal" min="40" max="320" step="1" value="160" />
                     <span class="unit">mm</span>
                   </span>
                 </label>
                 <label class="field" for="depth">
-                  <span class="field-label">深度 <em>垂直板面</em></span>
+                  <span class="field-label"><span data-i18n="dims.depth">深度</span> <em data-i18n="dims.depthHint">垂直板面</em></span>
                   <span class="input-wrap">
                     <input id="depth" type="number" inputmode="decimal" min="40" max="240" step="1" value="130" />
                     <span class="unit">mm</span>
                   </span>
                 </label>
                 <label class="field" for="itemHeight">
-                  <span class="field-label">高度 <em>垂直向上</em></span>
+                  <span class="field-label"><span data-i18n="dims.height">高度</span> <em data-i18n="dims.heightHint">垂直向上</em></span>
                   <span class="input-wrap">
                     <input id="itemHeight" type="number" inputmode="decimal" min="15" max="300" step="1" value="40" />
                     <span class="unit">mm</span>
                   </span>
                 </label>
               </div>
-              <div class="presets" aria-label="常见物品预设">
-                <span class="presets-label">快速填入</span>
+              <div class="presets" data-i18n-aria="presets.aria" aria-label="常见物品预设">
+                <span class="presets-label" data-i18n="presets.label">快速填入</span>
                 <div class="preset-list">
-                  <button type="button" class="preset" data-width="160" data-depth="130" data-height="35">路由器 160×130×35</button>
-                  <button type="button" class="preset" data-width="210" data-depth="140" data-height="30">光猫 210×140×30</button>
-                  <button type="button" class="preset" data-width="100" data-depth="90" data-height="60">小盒子 100×90×60</button>
+                  <button type="button" class="preset" data-width="160" data-depth="130" data-height="35" data-i18n="presets.router">路由器 160×130×35</button>
+                  <button type="button" class="preset" data-width="210" data-depth="140" data-height="30" data-i18n="presets.ont">光猫 210×140×30</button>
+                  <button type="button" class="preset" data-width="100" data-depth="90" data-height="60" data-i18n="presets.box">小盒子 100×90×60</button>
                 </div>
               </div>
             </section>
@@ -83,40 +86,40 @@
             <section class="card">
               <div class="card-head">
                 <span class="step">02</span>
-                <h2>支撑类型</h2>
-                <span class="head-hint">三种结构</span>
+                <h2 data-i18n="types.title">支撑类型</h2>
+                <span class="head-hint" data-i18n="types.hint">三种结构</span>
               </div>
-              <div class="type-list" id="typeList" role="radiogroup" aria-label="支撑类型"></div>
+              <div class="type-list" id="typeList" role="radiogroup" data-i18n-aria="types.aria" aria-label="支撑类型"></div>
             </section>
 
             <section class="card" id="wallCard">
               <div class="card-head">
                 <span class="step">03</span>
-                <h2>上墙模拟</h2>
-                <span class="head-hint">多物品摆放</span>
+                <h2 data-i18n="wall.title">上墙模拟</h2>
+                <span class="head-hint" data-i18n="wall.hint">多物品摆放</span>
               </div>
-              <p class="wall-help" id="wallHelp">把当前物品加入墙面，可加入多个并吸附孔位摆放，模拟洞洞板整体布局。</p>
+              <p class="wall-help" id="wallHelp" data-i18n="wall.helpEmpty">把当前物品加入墙面，可加入多个并吸附孔位摆放，模拟洞洞板整体布局。</p>
               <div class="wall-list" id="wallList" hidden></div>
               <div class="wall-actions">
-                <button type="button" class="wall-add-btn" id="addWallBtn">＋ 添加当前物品到墙面</button>
+                <button type="button" class="wall-add-btn" id="addWallBtn" data-i18n="wall.add">＋ 添加当前物品到墙面</button>
               </div>
               <div class="wall-align" id="wallAlignRow" hidden>
-                <button type="button" class="btn-mini" id="alignLeftBtn" title="以选中物品为基准，对齐所有物品的左边缘">
-                  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.5v11M5.5 5h7M5.5 11h5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>左对齐
+                <button type="button" class="btn-mini" id="alignLeftBtn" data-i18n-title="wall.alignLeftTitle" title="以选中物品为基准，对齐所有物品的左边缘并吸附孔位">
+                  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.5v11M5.5 5h7M5.5 11h5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span data-i18n="wall.alignLeft">左对齐</span>
                 </button>
-                <button type="button" class="btn-mini" id="alignLevelBtn" title="以选中物品为基准，让所有托板处于同一水平高度">
-                  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3h11M3 8h6M3 13h9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>水平对齐
+                <button type="button" class="btn-mini" id="alignLevelBtn" data-i18n-title="wall.alignLevelTitle" title="以选中物品为基准，让所有托板处于同一水平高度并吸附孔位">
+                  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3h11M3 8h6M3 13h9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span data-i18n="wall.alignLevel">水平对齐</span>
                 </button>
               </div>
               <div class="wall-selection" id="wallSelection" hidden></div>
-              <button type="button" class="wall-clear" id="clearWallBtn" hidden>清空墙面</button>
+              <button type="button" class="wall-clear" id="clearWallBtn" data-i18n="wall.clear" hidden>清空墙面</button>
             </section>
 
             <section class="card card-quiet">
               <details class="advanced" id="advanced">
                 <summary>
-                  <span class="adv-title">高级参数</span>
-                  <small>通常保持默认即可</small>
+                  <span class="adv-title" data-i18n="advanced.title">高级参数</span>
+                  <small data-i18n="advanced.hint">通常保持默认即可</small>
                   <svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 6 8 10.5 12.5 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
                 </summary>
                 <div class="adv-grid">
@@ -128,42 +131,42 @@
                     </span>
                   </label>
                   <label class="field field-small" for="plateThickness">
-                    <span class="field-label">托板厚度</span>
+                    <span class="field-label" data-i18n="advanced.plateThickness">托板厚度</span>
                     <span class="input-wrap">
                       <input id="plateThickness" type="number" inputmode="decimal" min="3" max="10" step="0.5" />
                       <span class="unit">mm</span>
                     </span>
                   </label>
                   <label class="field field-small" for="lipHeight">
-                    <span class="field-label">前挡边高度</span>
+                    <span class="field-label" data-i18n="advanced.lipHeight">前挡边高度</span>
                     <span class="input-wrap">
                       <input id="lipHeight" type="number" inputmode="decimal" min="0" max="30" step="1" />
                       <span class="unit">mm</span>
                     </span>
                   </label>
                   <label class="field field-small" for="slotTolerance">
-                    <span class="field-label">挂钩单边间隙</span>
+                    <span class="field-label" data-i18n="advanced.tolerance">挂钩单边间隙</span>
                     <span class="input-wrap">
                       <input id="slotTolerance" type="number" inputmode="decimal" min="0.05" max="0.6" step="0.05" />
                       <span class="unit">mm</span>
                     </span>
                   </label>
                   <label class="field field-small" for="boardThickness">
-                    <span class="field-label">洞洞板厚度</span>
+                    <span class="field-label" data-i18n="advanced.boardThickness">洞洞板厚度</span>
                     <span class="input-wrap">
                       <input id="boardThickness" type="number" inputmode="decimal" min="3" max="9" step="0.1" />
                       <span class="unit">mm</span>
                     </span>
                   </label>
                   <div class="adv-note">
-                    <span>尺寸依据社区实测的 SKÅDIS 规格，槽宽固定为 5 mm。</span>
+                    <span data-i18n="advanced.note">尺寸依据社区实测的 SKÅDIS 规格，槽宽固定为 5 mm。</span>
                   </div>
                   <label class="toggle" id="sideWallsToggle">
                     <input id="sideWalls" type="checkbox" checked />
                     <span class="toggle-ui" aria-hidden="true"></span>
                     <span class="toggle-text">
                       <strong id="sideWallsLabel">外侧加强挡边</strong>
-                      <small>后高前低，兼作侧向限位与加强筋</small>
+                      <small id="sideWallsDesc">后高前低，兼作侧向限位与加强筋</small>
                     </span>
                   </label>
                 </div>
@@ -172,7 +175,7 @@
 
             <section class="summary" id="summary" aria-live="polite"></section>
 
-            <p class="fineprint">
+            <p class="fineprint" data-i18n="fineprint">
               尺寸参考：SKÅDIS 竖槽约 5×15 mm，孔距 40 mm、隔列错位 20 mm，板厚约 5 mm（社区实测，非宜家官方图纸）。打印前请先用废料试装一个挂钩确认松紧。
             </p>
           </div>
@@ -180,7 +183,7 @@
           <div class="download-bar" id="downloadBar"></div>
         </aside>
 
-        <section class="viewport-wrap" aria-label="3D 预览">
+        <section class="viewport-wrap" data-i18n-aria="viewport.aria" aria-label="3D 预览">
           <div id="viewport"></div>
           <div class="vp-top-left">
             <span class="live-dot" aria-hidden="true"></span>
@@ -189,37 +192,37 @@
             <span id="vpTypeLabel">极简挂钩</span>
           </div>
           <div class="vp-top-right">
-            <button type="button" class="vp-btn" id="wallModeBtn" title="上墙模拟：多物品吸附孔位摆放与拖拽" aria-pressed="false">
+            <button type="button" class="vp-btn" id="wallModeBtn" data-i18n-title="vp.wallModeTitle" title="上墙模拟：多物品吸附孔位摆放与拖拽" aria-pressed="false">
               <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.8" y="4.2" width="6" height="5.2" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="11.2" y="4.2" width="6" height="5.2" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M2.8 13.2h14.4M5.2 16.2h9.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
-              <span>上墙模拟</span>
+              <span data-i18n="vp.wallMode">上墙模拟</span>
             </button>
-            <button type="button" class="vp-btn" id="boardAlphaBtn" title="洞洞板半透明（查看板后挂钩与孔位；钩舌落在槽底为正常挂稳位置）" aria-pressed="false">
+            <button type="button" class="vp-btn" id="boardAlphaBtn" data-i18n-title="vp.boardAlphaTitle" title="洞洞板半透明（查看板后挂钩与孔位；钩舌落在槽底为正常挂稳位置）" aria-pressed="false">
               <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3.2" y="3.2" width="13.6" height="13.6" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M6 10h8M10 6v8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="1.8 1.8" stroke-linecap="round"/></svg>
-              <span>洞洞板半透明</span>
+              <span data-i18n="vp.boardAlpha">洞洞板半透明</span>
             </button>
-            <button type="button" class="vp-btn" id="modelAlphaBtn" title="模型半透明" aria-pressed="false">
+            <button type="button" class="vp-btn" id="modelAlphaBtn" data-i18n-title="vp.modelAlphaTitle" title="模型半透明" aria-pressed="false">
               <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.6 16.5 6.2v7.6L10 17.4 3.5 13.8V6.2L10 2.6Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M3.8 6.4 10 10l6.2-3.6M10 10v7.1" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>
-              <span>模型半透明</span>
+              <span data-i18n="vp.modelAlpha">模型半透明</span>
             </button>
-            <button type="button" class="vp-btn" id="autoRotateBtn" title="自动旋转" aria-pressed="false">
+            <button type="button" class="vp-btn" id="autoRotateBtn" data-i18n-title="vp.autoRotateTitle" title="自动旋转" aria-pressed="false">
               <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M15.4 7.1A6.2 6.2 0 1 0 16 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M16.2 3.8v3.7h-3.7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              <span>自动旋转</span>
+              <span data-i18n="vp.autoRotate">自动旋转</span>
             </button>
-            <button type="button" class="vp-btn" id="resetViewBtn" title="重置视角">
+            <button type="button" class="vp-btn" id="resetViewBtn" data-i18n-title="vp.resetViewTitle" title="重置视角">
               <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4.2 6.2h9.4M10.4 3.2l3 3-3 3M15.8 13.8H6.4M9.6 16.8l-3-3 3-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              <span>重置视角</span>
+              <span data-i18n="vp.resetView">重置视角</span>
             </button>
           </div>
           <div class="vp-legend">
-            <span><i class="swatch swatch-board"></i>洞洞板</span>
-            <span><i class="swatch swatch-bracket"></i>打印支架</span>
-            <span><i class="swatch swatch-item"></i>物品示意</span>
+            <span><i class="swatch swatch-board"></i><span data-i18n="vp.legendBoard">洞洞板</span></span>
+            <span><i class="swatch swatch-bracket"></i><span data-i18n="vp.legendBracket">打印支架</span></span>
+            <span><i class="swatch swatch-item"></i><span data-i18n="vp.legendItem">物品示意</span></span>
           </div>
-          <div class="vp-chip" id="vpChip">160 × 130 mm</div>
+          <div class="vp-chip" id="vpChip">160 × 130 × 40 mm</div>
           <div class="vp-hint" id="vpHint">拖拽旋转 · 滚轮缩放</div>
           <div class="loading" id="loading">
             <div class="spinner" aria-hidden="true"></div>
-            <p>正在加载几何内核…</p>
+            <p data-i18n="loading.text">正在加载几何内核…</p>
           </div>
         </section>
       </main>

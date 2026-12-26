@@ -81,7 +81,6 @@ export const PARAM_LIMITS = Object.freeze({
 });
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
-const fmtMm = (value) => String(Math.round(value * 10) / 10);
 
 export function normalizeParams(input = {}) {
     const p = { ...DEFAULT_PARAMS, ...input };
@@ -285,7 +284,7 @@ export function computeLayout(input) {
             clampedArm: clamped,
         };
         if (p.type === 'hooks' && inset < -0.01) {
-            warnings.push(`物品较窄，受 SKÅDIS 20 mm 孔距限制，极简挂钩最内侧孔位仍使两件合计超出物品约 ${fmtMm(-inset * 2)} mm；建议改用「全支撑托架」。`);
+            warnings.push({ code: 'hookInset', amount: -inset * 2 });
         }
     }
 
@@ -297,12 +296,12 @@ export function computeLayout(input) {
     layout.stats.printHeight = side ? layout.stats.partWidth : layout.stats.height;
 
     if (layout.stats.printWidth > 250) {
-        warnings.push(`打印件最宽 ${layout.stats.printWidth.toFixed(1)} mm，超过常见 256 mm 热床的稳妥范围；请确认打印平台尺寸，或减小物品宽度/深度后重新生成。`);
+        warnings.push({ code: 'printWidth', value: layout.stats.printWidth });
     } else if (layout.stats.printDepth > 250) {
-        warnings.push(`打印件前后尺寸约 ${layout.stats.printDepth.toFixed(1)} mm，超过常见 256 mm 热床的稳妥范围；请减小物品尺寸或确认打印平台尺寸。`);
+        warnings.push({ code: 'printDepth', value: layout.stats.printDepth });
     }
     if (p.type !== 'full' && layout.stats.clampedArm) {
-        warnings.push(`物品较窄，单侧支撑宽度已自动收窄到 ${layout.stats.supportWidth.toFixed(1)} mm，避免左右两件相碰；窄物品建议优先选「全支撑托架」。`);
+        warnings.push({ code: 'armClamped', value: layout.stats.supportWidth });
     }
     return layout;
 }

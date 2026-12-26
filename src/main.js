@@ -24,20 +24,38 @@ import {
     snapWallMount,
     wallItemOverlaps,
 } from './wall.js';
+import { detectLanguage, getLanguage, setLanguage, t, translateDocument } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 const fmt = (n, digits = 1) => String(Math.round(n * 10 ** digits) / 10 ** digits);
 
+setLanguage(detectLanguage(), { persist: false });
+
+function typeName(id) { return t(`type.${id}.name`); }
+function typeTag(id) { return t(`type.${id}.tag`); }
+function typeDesc(id) { return t(`type.${id}.desc`); }
+
+function formatWarning(warning) {
+    if (!warning || typeof warning !== 'object') return String(warning ?? '');
+    if (warning.code === 'hookInset') return t('warning.hookInset', { amount: fmt(warning.amount, 1) });
+    if (warning.code === 'printWidth') return t('warning.printWidth', { value: fmt(warning.value, 1) });
+    if (warning.code === 'printDepth') return t('warning.printDepth', { value: fmt(warning.value, 1) });
+    if (warning.code === 'armClamped') return t('warning.armClamped', { value: fmt(warning.value, 1) });
+    return '';
+}
+
 const state = { ...DEFAULT_PARAMS };
 const itemDimsText = (p) => `${fmt(p.width, 1)} × ${fmt(p.depth, 1)} × ${fmt(p.itemHeight, 1)} mm`;
 let ready = false;
+let loadError = '';
 let current = null;
 let rafId = 0;
 let pendingFit = false;
 let toastTimer = 0;
 
 const els = {
+    langToggle: $('langToggle'),
     typeList: $('typeList'),
     summary: $('summary'),
     downloadBar: $('downloadBar'),
@@ -108,10 +126,10 @@ function renderTypeCards() {
             <span class="type-icon">${typeIcon(type.id)}</span>
             <span class="type-body">
                 <span class="type-title-row">
-                    <span class="type-title">${type.name}</span>
-                    <span class="type-tag">${type.tag}</span>
+                    <span class="type-title">${typeName(type.id)}</span>
+                    <span class="type-tag">${typeTag(type.id)}</span>
                 </span>
-                <span class="type-desc">${type.desc}</span>
+                <span class="type-desc">${typeDesc(type.id)}</span>
             </span>
             <span class="type-check" aria-hidden="true">${CHECK_SVG}</span>
         </button>
@@ -158,14 +176,13 @@ function syncDynamicField() {
         armInput.min = limits[0];
         armInput.max = limits[1];
         if (document.activeElement !== armInput) armInput.value = fmt(state[armKey()], 1);
-        els.armWidthLabel.textContent = state.type === 'hooks' ? '挂钩托臂宽' : '单侧托板宽';
+        els.armWidthLabel.textContent = state.type === 'hooks' ? t('advanced.armHooks') : t('advanced.armPlates');
     }
-    els.sideWallsLabel.textContent = isFull ? '左右侧挡边' : '外侧加强挡边';
+    els.sideWallsLabel.textContent = isFull ? t('advanced.sideFull') : t('advanced.sideSide');
     els.sideWallsLabel.closest('.toggle-text').querySelector('small').textContent = state.type === 'hooks'
-        ? '极简模式不使用左右挡板'
-        : (isFull ? '后高前低，兼顾侧向限位与加强' : '后高前低，兼作侧向限位与加强筋');
-    const type = TYPES.find((t) => t.id === state.type);
-    els.vpTypeLabel.textContent = type?.name ?? '';
+        ? t('advanced.sideDescHooks')
+        : (isFull ? t('advanced.sideDescFull') : t('advanced.sideDescSide'));
+    els.vpTypeLabel.textContent = typeName(state.type);
     for (const card of els.typeList.querySelectorAll('.type-card')) {
         card.setAttribute('aria-checked', String(card.dataset.type === state.type));
         const check = card.querySelector('.type-check');
@@ -180,58 +197,56 @@ function syncDynamicField() {
 function renderSummary(result) {
     const { layout } = result;
     const p = layout.params;
-    const type = TYPES.find((t) => t.id === p.type);
     const s = layout.stats;
     const area = s.supportArea / 100;
     const areaText = area >= 100 ? fmt(area, 0) : fmt(area, 1);
-    const spanText = s.columnSpan > 0 ? `${fmt(s.columnSpan, 1)}<small>mm</small>` : `单列`;
+    const spanText = s.columnSpan > 0 ? `${fmt(s.columnSpan, 1)}<small>mm</small>` : t('summary.singleColumn');
     const dimsText = `${fmt(s.printWidth, 1)} × ${fmt(s.printDepth, 1)} × ${fmt(s.printHeight, 1)} mm`;
     let extra = '';
     if (p.type === 'full') {
-        extra = `<span>托架总宽 <b>${fmt(layout.shelfWidth, 1)} mm</b></span><span>挂钩 <b>${s.columns} 列 × 2 个</b>（40 mm 竖向间距）</span>`;
+        extra = `<span>${t('summary.fullWidth', { value: fmt(layout.shelfWidth, 1) })}</span><span>${t('summary.fullHooks', { columns: s.columns })}</span>`;
     } else {
         const pairNote = s.printOrientation === 'side'
-            ? `两件排版约 <b>${fmt(s.printWidth, 1)} × ${fmt(s.printDepth * 2 + 6, 1)} mm</b>`
-            : `两件排版宽约 <b>${fmt(s.partWidth * 2 + 6, 1)} mm</b>`;
-        extra = `<span>单侧支撑宽 <b>${fmt(s.supportWidth, 1)} mm</b></span><span>${pairNote}</span>`;
+            ? t('summary.twoUpSide', { width: fmt(s.printWidth, 1), depth: fmt(s.printDepth * 2 + 6, 1) })
+            : t('summary.twoUpUpright', { width: fmt(s.partWidth * 2 + 6, 1) });
+        extra = `<span>${t('summary.oneSideWidth', { value: fmt(s.supportWidth, 1) })}</span><span>${pairNote}</span>`;
     }
     const warnings = layout.warnings.length
-        ? `<ul class="warn-list">${layout.warnings.map((w) => `<li class="warn-item">${w}</li>`).join('')}</ul>`
+        ? `<ul class="warn-list">${layout.warnings.map((w) => `<li class="warn-item">${formatWarning(w)}</li>`).join('')}</ul>`
         : '';
-    const sideNote = p.type === 'hooks'
-        ? '极简 STL 已侧放（托臂宽度方向朝上，侧躺 T 与托板下方居中三角加强筋平放打印）；'
-        : 'STL 已按直立方向摆好，可直接切片；';
-    const settings = '建议 0.2 mm 层高、4 圈外墙、25% 填充，PETG 或 PLA+。';
-    const printTip = `${sideNote}${settings}模型不含内置支撑；请在切片软件中按需开启支撑（挂钩卡舌与加强筋下侧悬垂处）。`;
+    const sideNote = p.type === 'hooks' ? t('summary.sideNoteHooks') : t('summary.sideNoteUpright');
+    const settings = t('summary.settings');
+    const joiner = getLanguage() === 'en' ? ' ' : '';
+    const printTip = `${sideNote}${settings}${joiner}${t('summary.noSupports')}`;
     els.summary.innerHTML = `
         <div class="summary-head">
-            <h3>生成结果</h3>
-            <span class="summary-type">${type.name}</span>
+            <h3>${t('summary.head')}</h3>
+            <span class="summary-type">${typeName(p.type)}</span>
         </div>
         <div class="stat-grid">
             <div class="stat">
-                <div class="stat-label">打印件数</div>
-                <div class="stat-value">${s.pieceCount}<small>件</small></div>
+                <div class="stat-label">${t('summary.parts')}</div>
+                <div class="stat-value">${s.pieceCount}<small>${t('summary.partUnit')}</small></div>
             </div>
             <div class="stat">
-                <div class="stat-label">支撑接触面积</div>
+                <div class="stat-label">${t('summary.area')}</div>
                 <div class="stat-value">${areaText}<small>cm²</small></div>
             </div>
             <div class="stat">
-                <div class="stat-label">挂钩数量</div>
-                <div class="stat-value">${s.hooks}<small>个</small></div>
+                <div class="stat-label">${t('summary.hooks')}</div>
+                <div class="stat-value">${s.hooks}<small>${t('summary.hookUnit')}</small></div>
             </div>
             <div class="stat">
-                <div class="stat-label">左右挂钩跨距</div>
+                <div class="stat-label">${t('summary.span')}</div>
                 <div class="stat-value">${spanText}</div>
             </div>
         </div>
         <div class="summary-line">
-            <span>打印件最大尺寸 <b>${dimsText}</b></span>
+            <span>${t('summary.maxPart')} <b>${dimsText}</b></span>
             ${extra}
         </div>
         ${warnings}
-        <p class="tips"><strong>打印提示：</strong>${printTip}</p>
+        <p class="tips"><strong>${t('summary.tipsPrefix')}</strong>${printTip}</p>
     `;
     els.vpChip.textContent = itemDimsText(p);
 }
@@ -251,29 +266,32 @@ function renderDownloads(result) {
     const p = layout.params;
     const s = layout.stats;
     if (p.type === 'full') {
+        const orientation = t(p.type === 'hooks' ? 'print.side' : 'print.upright');
+        const dims = `${fmt(s.printWidth, 1)} × ${fmt(s.printDepth, 1)} × ${fmt(s.printHeight, 1)} mm`;
         els.downloadBar.innerHTML = `
             <button type="button" class="btn-primary" data-dl="full">
                 <span class="btn-icon">${downloadIcon()}</span>
                 <span class="btn-copy">
-                    <strong>下载全支撑托架 STL</strong>
-                    <small>1 件 · ${fmt(s.printWidth, 1)} × ${fmt(s.printDepth, 1)} × ${fmt(s.printHeight, 1)} mm · ${p.type === 'hooks' ? '侧放可打印' : '直立可打印'}</small>
+                    <strong>${t('download.full')}</strong>
+                    <small>${t('download.fullSub', { dims, orientation })}</small>
                 </span>
                 ${arrowIcon()}
             </button>
         `;
     } else {
+        const sub = p.type === 'hooks' ? t('download.pairSubSide') : t('download.pairSubUpright');
         els.downloadBar.innerHTML = `
             <button type="button" class="btn-primary" data-dl="pair">
                 <span class="btn-icon">${downloadIcon()}</span>
                 <span class="btn-copy">
-                    <strong>下载两件排版 STL</strong>
-                    <small>左支架 + 右支架 · ${p.type === 'hooks' ? '侧放同床一次打印' : '同一热床一次打印'}</small>
+                    <strong>${t('download.pair')}</strong>
+                    <small>${sub}</small>
                 </span>
                 ${arrowIcon()}
             </button>
             <div class="mini-row">
-                <button type="button" class="btn-mini" data-dl="left">${miniIcon()}左支架 STL</button>
-                <button type="button" class="btn-mini" data-dl="right">${miniIcon()}右支架 STL</button>
+                <button type="button" class="btn-mini" data-dl="left">${miniIcon()}${t('download.left')}</button>
+                <button type="button" class="btn-mini" data-dl="right">${miniIcon()}${t('download.right')}</button>
             </div>
         `;
     }
@@ -300,7 +318,7 @@ function triggerDownload(bytes, filename) {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 5000);
-    showToast(`已生成 ${filename} · ${Math.max(1, Math.round(bytes.length / 1024))} KB`);
+    showToast(t('download.generated', { filename, kb: Math.max(1, Math.round(bytes.length / 1024)) }));
 }
 
 function handleDownload(mode) {
@@ -361,8 +379,8 @@ function makeWallItemFromState() {
 
 function updateWallModeChrome() {
     els.wallModeBtn.setAttribute('aria-pressed', String(wallMode));
-    els.vpModeText.textContent = wallMode ? `上墙模拟 · ${wallItems.length} 件` : '实时预览';
-    els.vpHint.textContent = wallMode ? '拖动物品吸附孔位 · 空白处旋转 · 滚轮缩放' : '拖拽旋转 · 滚轮缩放';
+    els.vpModeText.textContent = wallMode ? t('vp.wallModeCount', { count: wallItems.length }) : t('vp.live');
+    els.vpHint.textContent = wallMode ? t('vp.hintWall') : t('vp.hint');
 }
 
 function scrollToWallCard() {
@@ -380,15 +398,13 @@ function updateWallSelectionMeta() {
     }
     const left = item.x - item.params.width / 2;
     els.wallSelection.hidden = false;
-    els.wallSelection.innerHTML = `挂钩已对孔 · 物品左缘距板左 <b>${fmt(left - BOARD.xMin, 0)}</b> mm · 托板离板底 <b>${fmt(item.z - BOARD.zMin, 0)}</b> mm`;
+    els.wallSelection.innerHTML = `${t('wall.snapped')} · ${t('wall.leftLabel')} <b>${fmt(left - BOARD.xMin, 0)}</b> mm · ${t('wall.shelfLabel')} <b>${fmt(item.z - BOARD.zMin, 0)}</b> mm`;
 }
 
 function renderWallPanel() {
     const has = wallItems.length > 0;
-    els.wallHelp.textContent = has
-        ? '点选物品可修改参数；拖动自动吸附到挂钩孔位；左对齐/水平对齐同样吸附孔位。'
-        : '把当前物品加入墙面，可加入多个并吸附孔位摆放，模拟洞洞板整体布局。';
-    els.addWallBtn.textContent = has ? '＋ 添加物品（复制当前参数）' : '＋ 添加当前物品到墙面';
+    els.wallHelp.textContent = has ? t('wall.helpItems') : t('wall.helpEmpty');
+    els.addWallBtn.textContent = has ? t('wall.addAgain') : t('wall.add');
     els.wallList.hidden = !has;
     els.wallAlignRow.hidden = !has;
     els.alignLeftBtn.disabled = wallItems.length < 2;
@@ -406,7 +422,7 @@ function renderWallPanel() {
                             <small></small>
                         </span>
                     </button>
-                    <button type="button" class="wall-del" data-wall-del="${item.id}" title="移除">×</button>
+                    <button type="button" class="wall-del" data-wall-del="${item.id}" title="${t('wall.remove')}">×</button>
                 </div>`).join('');
             els.wallList.dataset.structure = structure;
         }
@@ -414,13 +430,13 @@ function renderWallPanel() {
             const row = els.wallList.querySelector(`[data-wall-row="${item.id}"]`);
             if (!row) return;
             const p = item.params;
-            const type = TYPES.find((t) => t.id === p.type);
             row.classList.toggle('is-selected', item.id === selectedWallId);
             row.querySelector('.wall-dot').style.background = wallColor(item);
-            row.querySelector('.wall-item-body strong').innerHTML = `物品 ${index + 1}<span>${type?.name ?? ''}</span>`;
+            row.querySelector('.wall-item-body strong').innerHTML = `${t('wall.item', { n: index + 1 })}<span>${typeName(p.type)}</span>`;
             row.querySelector('.wall-item-body small').textContent = `${fmt(p.width, 0)} × ${fmt(p.depth, 0)} × ${fmt(p.itemHeight, 0)} mm`;
             const del = row.querySelector('.wall-del');
-            del.setAttribute('aria-label', `移除物品 ${index + 1}`);
+            del.setAttribute('aria-label', t('wall.removeAria', { n: index + 1 }));
+            del.title = t('wall.remove');
             del.dataset.wallDel = String(item.id);
         });
     } else {
@@ -482,7 +498,7 @@ function addCurrentItemToWall() {
     renderWallPanel();
     els.wallList.scrollTop = els.wallList.scrollHeight;
     scrollToWallCard();
-    showToast(wallItems.length === 1 ? '已把当前物品放上墙，拖动会自动吸附孔位' : `已添加物品 ${wallItems.length}，拖动会自动吸附孔位`);
+    showToast(wallItems.length === 1 ? t('wall.addedFirst') : t('wall.addedNth', { n: wallItems.length }));
 }
 
 function exitWallMode() {
@@ -543,12 +559,12 @@ function clearWall() {
     renderSummary(current);
     renderDownloads(current);
     renderWallPanel();
-    showToast('已清空墙面');
+    showToast(t('wall.cleared'));
 }
 
 function alignWall(mode) {
     if (wallItems.length < 2) {
-        showToast('至少需要 2 个物品才能对齐');
+        showToast(t('wall.needTwo'));
         return;
     }
     const anchorId = findWallItem(selectedWallId) ? selectedWallId : wallItems[0].id;
@@ -561,7 +577,7 @@ function alignWall(mode) {
         preview.moveWallItem(item.id, item.x, item.z);
     }
     renderWallPanel();
-    showToast(mode === 'left' ? '已左对齐并吸附孔位（孔位限制下取最近）' : '已水平对齐并吸附孔位（托板同高）');
+    showToast(mode === 'left' ? t('wall.alignedLeft') : t('wall.alignedLevel'));
 }
 
 function toggleWallMode() {
@@ -728,13 +744,13 @@ function wireEvents() {
         const on = els.boardAlphaBtn.getAttribute('aria-pressed') !== 'true';
         els.boardAlphaBtn.setAttribute('aria-pressed', String(on));
         preview.setBoardTransparent(on);
-        showToast(on ? '洞洞板已半透明：钩舌落在槽底是正常挂稳位置' : '洞洞板已恢复不透明');
+        showToast(on ? t('toast.boardOn') : t('toast.boardOff'));
     });
     els.modelAlphaBtn.addEventListener('click', () => {
         const on = els.modelAlphaBtn.getAttribute('aria-pressed') !== 'true';
         els.modelAlphaBtn.setAttribute('aria-pressed', String(on));
         preview.setModelTransparent(on);
-        showToast(on ? '模型已半透明' : '模型已恢复不透明');
+        showToast(on ? t('toast.modelOn') : t('toast.modelOff'));
     });
 
     els.wallModeBtn.addEventListener('click', toggleWallMode);
@@ -772,6 +788,27 @@ function wireEvents() {
             renderWallPanel();
         },
     });
+
+    els.langToggle.addEventListener('click', () => {
+        setLanguage(getLanguage() === 'zh' ? 'en' : 'zh');
+        applyLanguage();
+    });
+}
+
+function applyLanguage() {
+    translateDocument();
+    renderTypeCards();
+    syncDynamicField();
+    if (current) {
+        renderSummary(current);
+        renderDownloads(current);
+    } else {
+        els.vpChip.textContent = itemDimsText(state);
+    }
+    renderWallPanel();
+    if (loadError) {
+        els.loading.querySelector('p').textContent = t('loading.error', { message: loadError });
+    }
 }
 
 /* ------------------------------------------------------------------ */
@@ -779,11 +816,9 @@ function wireEvents() {
 /* ------------------------------------------------------------------ */
 
 async function boot() {
-    renderTypeCards();
     syncInputsFromState({ preserveActive: false });
-    syncDynamicField();
     wireEvents();
-    renderWallPanel();
+    applyLanguage();
     try {
         const module = await Module({ locateFile: () => wasmUrl });
         initKernel(module);
@@ -819,7 +854,8 @@ async function boot() {
         };
     } catch (error) {
         console.error(error);
-        els.loading.querySelector('p').textContent = `几何内核加载失败：${error?.message ?? error}`;
+        loadError = error?.message ?? String(error);
+        els.loading.querySelector('p').textContent = t('loading.error', { message: loadError });
         const spinner = els.loading.querySelector('.spinner');
         if (spinner) spinner.style.display = 'none';
     }
