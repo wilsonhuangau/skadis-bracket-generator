@@ -3,8 +3,9 @@
 // Wall/mount frame used while designing:
 //   x = right along the board, y = out from the board front toward the viewer, z = up.
 // The shelf's top surface is z = 0. The board front face is y = 0 and the board sits behind it (y < 0).
-// Every part is already in its upright print orientation: the shelf/backplate underside (z = -plateThickness)
-// sits on the print bed, hooks point backward (-y) and are supported by break-away pillars.
+// Upright parts (plates / full) are already in print orientation: bottom on z = 0 after export.
+// 极简挂钩 (hooks) is exported lying on its side (print Z = arm width) so the sideways-T + under-shelf
+// central triangular gusset lie flat on the bed; break-away pillars support the hook tabs and central rib.
 //
 // Geometry dimensions follow community measurements of IKEA SKÅDIS:
 //   slots 5 x 15 mm vertical stadiums, board ~5 mm, 40 mm pitch with 20 mm staggered rows.
@@ -22,7 +23,8 @@ export const SKADIS = Object.freeze({
     boardGap: 0.3,
     ribThickness: 3.0,
     ribBackHeight: 22.0,
-    minimalGusset: 14.0,   // 极简模式：托臂向前延长并在背板根部加 45° 三角加强筋
+    minimalTail: 12.0,          // 极简模式：侧躺 T 的背板在托板下方延伸量
+    minimalRibThickness: 3.0,   // 极简模式：托板下方居中三角加强筋厚度（沿 x）
     hookZ: Object.freeze([8.0, 48.0]), // tab centres above shelf top
     plateTop: 53.0,
 });
@@ -32,7 +34,7 @@ export const TYPES = Object.freeze([
         id: 'hooks',
         name: '极简挂钩',
         tag: '最省料',
-        desc: '左右各一片窄托臂底板，向内吸附到就近孔位，挂钩居中、支架略窄于物品；底板前延并带 45° 三角加强筋，只带最外侧前挡边，没有左右挡板。',
+        desc: '侧躺 T 型：左右各一片窄托臂，背板在托板下延伸一点，托板下加一块垂直墙面的居中三角加强筋；挂钩居中、无左右挡板。',
     },
     {
         id: 'plates',
@@ -111,18 +113,20 @@ export function computeLayout(input) {
     const fc = p.frontClearance;
     const boardT = p.boardThickness;
     const halfTab = halfTabWidth(p);
-    // 极简挂钩只保留托臂底板 + 最外侧前挡边，不要左右挡板/加强筋。
+    // 极简挂钩只保留托臂底板 + 最外侧前挡边，不要左右挡板。
     const sideWalls = Boolean(p.sideWalls && p.type !== 'hooks');
     const ribT = sideWalls ? SKADIS.ribThickness : 0;
-    const gussetRun = p.type === 'hooks' ? SKADIS.minimalGusset : 0;
-    const itemBackY = tb + gussetRun;
-    const yFront = itemBackY + p.depth + fc + (hasLip ? lipT : 0);
+    const minimalTail = p.type === 'hooks' ? SKADIS.minimalTail : 0;
+    const backBottom = -ts - minimalTail;
+    const itemBackY = tb;
+    const yFront = tb + p.depth + fc + (hasLip ? lipT : 0);
     const yLipFront = -(boardT + SKADIS.boardGap);
     const yLipBack = yLipFront - SKADIS.lipThickness;
     const bedZ = -ts;
     const zTop = SKADIS.plateTop;
-    const footprintDepth = yFront - yLipBack;
-    const height = zTop + ts;
+    // Include the rear foot of the break-away support pillars in the printed bounding depth.
+    const footprintDepth = yFront - (yLipBack - 2.2);
+    const height = zTop - backBottom;
     const usableDepth = p.depth + fc;
     const warnings = [];
 
@@ -130,7 +134,7 @@ export function computeLayout(input) {
         params: p,
         constants: {
             ts, tb, lipH, lipT, cs, fc, boardT, halfTab, ribT, sideWalls,
-            gussetRun, itemBackY, yFront, yLipFront, yLipBack,
+            minimalTail, backBottom, itemBackY, yFront, yLipFront, yLipBack,
             bedZ, zTop, footprintDepth, height, usableDepth, ribBackHeight: Math.max(SKADIS.ribBackHeight, lipH),
         },
         sections: [],
@@ -285,10 +289,17 @@ export function computeLayout(input) {
         }
     }
 
-    if (layout.stats.partWidth > 250) {
-        warnings.push(`最宽打印件 ${layout.stats.partWidth.toFixed(1)} mm，超过常见 256 mm 热床的稳妥范围；请确认打印平台尺寸，或减小物品宽度后重新生成。`);
-    } else if (layout.stats.footprintDepth > 250) {
-        warnings.push(`打印件前后尺寸约 ${layout.stats.footprintDepth.toFixed(1)} mm，超过常见 256 mm 热床的稳妥范围；请减小物品深度或确认打印平台尺寸。`);
+    // Print orientation: minimal hooks lie on their side so the T profile + central rib print flat.
+    const side = p.type === 'hooks';
+    layout.stats.printOrientation = side ? 'side' : 'upright';
+    layout.stats.printWidth = side ? layout.stats.footprintDepth : layout.stats.partWidth;
+    layout.stats.printDepth = side ? layout.stats.height : layout.stats.footprintDepth;
+    layout.stats.printHeight = side ? layout.stats.partWidth : layout.stats.height;
+
+    if (layout.stats.printWidth > 250) {
+        warnings.push(`打印件最宽 ${layout.stats.printWidth.toFixed(1)} mm，超过常见 256 mm 热床的稳妥范围；请确认打印平台尺寸，或减小物品宽度/深度后重新生成。`);
+    } else if (layout.stats.printDepth > 250) {
+        warnings.push(`打印件前后尺寸约 ${layout.stats.printDepth.toFixed(1)} mm，超过常见 256 mm 热床的稳妥范围；请减小物品尺寸或确认打印平台尺寸。`);
     }
     if (p.type !== 'full' && layout.stats.clampedArm) {
         warnings.push(`物品较窄，单侧支撑宽度已自动收窄到 ${layout.stats.supportWidth.toFixed(1)} mm，避免左右两件相碰；窄物品建议优先选「全支撑托架」。`);
@@ -353,29 +364,57 @@ function makeSupportPillar(layout, column, hookZ) {
     return Manifold.hull(points);
 }
 
+function makeSideHookSupport(layout, hookZ, x0) {
+    const { Manifold } = kernel();
+    const { halfTab, yLipFront, yLipBack } = layout.constants;
+    const tabTop = hookZ + SKADIS.tabHeight / 2;
+    const lipBottom = hookZ - SKADIS.tabHeight / 2 - SKADIS.lipDrop;
+    const topX = -halfTab - 0.2; // 0.2 mm below the hook band in the side-lying print direction
+    if (topX - x0 < 0.4) return null;
+    const foot = { x: x0, y0: yLipBack - 2.2, y1: 1.5, z0: lipBottom - 2, z1: tabTop + 2 };
+    const head = { x: topX, y0: yLipBack - 0.2, y1: 0.2, z0: lipBottom, z1: tabTop - 0.2 };
+    const points = [];
+    for (const r of [foot, head]) for (const y of [r.y0, r.y1]) for (const z of [r.z0, r.z1]) points.push([r.x, y, z]);
+    return Manifold.hull(points);
+}
+
+function makeSideRibSupport(layout, x0) {
+    const { Manifold } = kernel();
+    const { tb, ts, minimalTail } = layout.constants;
+    const topX = -SKADIS.minimalRibThickness / 2 - 0.2;
+    if (topX - x0 < 0.4) return null;
+    const zBottom = -ts - minimalTail;
+    const foot = { x: x0, y0: tb, y1: tb + minimalTail + 1.5, z0: zBottom, z1: -ts + 0.5 };
+    // small head strictly inside the triangular rib footprint
+    const head = { x: topX, y0: tb + 4, y1: tb + 6, z0: zBottom + 3, z1: zBottom + 4 };
+    const points = [];
+    for (const r of [foot, head]) for (const y of [r.y0, r.y1]) for (const z of [r.z0, r.z1]) points.push([r.x, y, z]);
+    return Manifold.hull(points);
+}
+
 function makeSectionSolid(layout, section) {
     const { Manifold } = kernel();
-    const { ts, tb, lipH, lipT, yFront, yLipFront, zTop, ribT, ribBackHeight, boardT } = layout.constants;
+    const { ts, tb, lipH, lipT, yFront, yLipFront, zTop, ribT, ribBackHeight, boardT, backBottom, minimalTail } = layout.constants;
     const p = layout.params;
     const [x0, x1] = section.xRange;
     const solids = [];
 
-    // Shelf / arm plate, top surface at z = 0, underside on the bed.
+    // Shelf / arm plate, top surface at z = 0.
     solids.push(box(x0, 0, -ts, x1, yFront, 0));
-    // Back plate: sits against the board, spans two 40 mm-spaced hook positions.
-    solids.push(box(x0, 0, -ts, x1, tb, zTop));
+    // Back plate: sideways T in minimal mode extends a little below the shelf.
+    solids.push(box(x0, 0, backBottom, x1, tb, zTop));
     // Front lip.
     if (lipH > 0.01) {
         solids.push(box(x0, yFront - lipT, -ts, x1, yFront, lipH));
     }
-    // 极简模式：没有侧挡板，在背板与托板交界处加一条 45° 三角加强筋（贯穿整个托臂宽度）。
-    if (layout.constants.gussetRun > 0) {
-        const g = layout.constants.gussetRun;
+    // 极简模式：托板下方、垂直墙面的居中三角加强筋（沿 x 薄片，只起强化作用，不占用物品空间）。
+    if (p.type === 'hooks') {
+        const halfRib = SKADIS.minimalRibThickness / 2;
         solids.push(extrudeYZ([
-            [tb, 0],
-            [tb + g, 0],
-            [tb, g],
-        ], x0, x1));
+            [tb, backBottom],
+            [tb + minimalTail, -ts],
+            [tb, -ts],
+        ], -halfRib, halfRib));
     }
     // Outer side walls: low lip at the front, sweeping up to a deep gusset at the back.
     if (layout.constants.sideWalls) {
@@ -431,12 +470,28 @@ export function buildBracket(input) {
             const mesh = toMesh(solid);
             const supportMeshes = [];
             if (layout.params.supports) {
-                for (const hookZ of SKADIS.hookZ) {
-                    for (const column of section.localColumns) {
-                        const support = makeSupportPillar(layout, column, hookZ);
+                if (layout.params.type === 'hooks') {
+                    const [x0] = section.xRange;
+                    for (const hookZ of SKADIS.hookZ) {
+                        const support = makeSideHookSupport(layout, hookZ, x0);
                         if (support) {
                             supportMeshes.push(toMesh(support));
                             support.delete();
+                        }
+                    }
+                    const ribSupport = makeSideRibSupport(layout, x0);
+                    if (ribSupport) {
+                        supportMeshes.push(toMesh(ribSupport));
+                        ribSupport.delete();
+                    }
+                } else {
+                    for (const hookZ of SKADIS.hookZ) {
+                        for (const column of section.localColumns) {
+                            const support = makeSupportPillar(layout, column, hookZ);
+                            if (support) {
+                                supportMeshes.push(toMesh(support));
+                                support.delete();
+                            }
                         }
                     }
                 }
@@ -446,6 +501,7 @@ export function buildBracket(input) {
                 label: meta.label,
                 filename: meta.filename,
                 anchorX: meta.anchorX,
+                printOrientation: layout.stats.printOrientation,
                 mesh,
                 supportMeshes,
             });

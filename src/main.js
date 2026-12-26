@@ -158,19 +158,27 @@ function renderSummary(result) {
     const area = s.supportArea / 100;
     const areaText = area >= 100 ? fmt(area, 0) : fmt(area, 1);
     const spanText = s.columnSpan > 0 ? `${fmt(s.columnSpan, 1)}<small>mm</small>` : `单列`;
-    const dimsText = `${fmt(s.partWidth, 1)} × ${fmt(s.footprintDepth, 1)} × ${fmt(s.height, 1)} mm`;
+    const dimsText = `${fmt(s.printWidth, 1)} × ${fmt(s.printDepth, 1)} × ${fmt(s.printHeight, 1)} mm`;
     let extra = '';
     if (p.type === 'full') {
         extra = `<span>托架总宽 <b>${fmt(layout.shelfWidth, 1)} mm</b></span><span>挂钩 <b>${s.columns} 列 × 2 个</b>（40 mm 竖向间距）</span>`;
     } else {
-        extra = `<span>单侧支撑宽 <b>${fmt(s.supportWidth, 1)} mm</b></span><span>两件排版宽约 <b>${fmt(s.partWidth * 2 + 6, 1)} mm</b></span>`;
+        const pairNote = s.printOrientation === 'side'
+            ? `两件排版约 <b>${fmt(s.printWidth, 1)} × ${fmt(s.printDepth * 2 + 6, 1)} mm</b>`
+            : `两件排版宽约 <b>${fmt(s.partWidth * 2 + 6, 1)} mm</b>`;
+        extra = `<span>单侧支撑宽 <b>${fmt(s.supportWidth, 1)} mm</b></span><span>${pairNote}</span>`;
     }
     const warnings = layout.warnings.length
         ? `<ul class="warn-list">${layout.warnings.map((w) => `<li class="warn-item">${w}</li>`).join('')}</ul>`
         : '';
+    const sideNote = p.type === 'hooks'
+        ? '极简 STL 已侧放（托臂宽度方向朝上，侧躺 T 与托板下方居中三角加强筋平放打印）；'
+        : 'STL 已按直立方向摆好，可直接切片；';
+    const supportTarget = p.type === 'hooks' ? '挂钩卡舌与中央三角加强筋' : '挂钩后侧';
+    const settings = '建议 0.2 mm 层高、4 圈外墙、25% 填充，PETG 或 PLA+。';
     const printTip = p.supports
-        ? '内置可掰断支撑已包含在 STL 中，会托住挂钩后侧；打印后沿 0.2 mm 间隙掰掉即可，切片时无需再开支撑。'
-        : '已关闭内置支撑：请在切片软件中为挂钩后侧（悬垂的卡舌）添加支撑。';
+        ? `${sideNote}${settings}内置可掰断支撑已包含在 STL 中，会托住${supportTarget}；打印后沿 0.2 mm 间隙掰掉即可，切片时无需再开支撑。`
+        : `${sideNote}${settings}已关闭内置支撑：请在切片软件中为${supportTarget}添加支撑。`;
     els.summary.innerHTML = `
         <div class="summary-head">
             <h3>生成结果</h3>
@@ -199,7 +207,7 @@ function renderSummary(result) {
             ${extra}
         </div>
         ${warnings}
-        <p class="tips"><strong>打印提示：</strong>STL 已按直立方向摆好，可直接切片。建议 0.2 mm 层高、4 圈外墙、25% 填充，PETG 或 PLA+。${printTip}</p>
+        <p class="tips"><strong>打印提示：</strong>${printTip}</p>
     `;
     els.vpChip.textContent = `${fmt(p.width, 1)} × ${fmt(p.depth, 1)} mm`;
 }
@@ -224,7 +232,7 @@ function renderDownloads(result) {
                 <span class="btn-icon">${downloadIcon()}</span>
                 <span class="btn-copy">
                     <strong>下载全支撑托架 STL</strong>
-                    <small>1 件 · ${fmt(s.partWidth, 1)} × ${fmt(s.footprintDepth, 1)} × ${fmt(s.height, 1)} mm · 直立可打印</small>
+                    <small>1 件 · ${fmt(s.printWidth, 1)} × ${fmt(s.printDepth, 1)} × ${fmt(s.printHeight, 1)} mm · ${p.type === 'hooks' ? '侧放可打印' : '直立可打印'}</small>
                 </span>
                 ${arrowIcon()}
             </button>
@@ -235,7 +243,7 @@ function renderDownloads(result) {
                 <span class="btn-icon">${downloadIcon()}</span>
                 <span class="btn-copy">
                     <strong>下载两件排版 STL</strong>
-                    <small>左支架 + 右支架 · 同一热床一次打印</small>
+                    <small>左支架 + 右支架 · ${p.type === 'hooks' ? '侧放同床一次打印' : '同一热床一次打印'}</small>
                 </span>
                 ${arrowIcon()}
             </button>

@@ -1,31 +1,47 @@
 // STL export helpers: one binary STL per part (with optional built-in break-away supports),
 // and a two-up layout that puts the left and right brackets side by side on one print bed.
-import { centerOnBed, mergeMeshes, translateMesh } from './kernel.js';
+import { centerOnBed, mergeMeshes, meshBounds, translateMesh } from './kernel.js';
 
-export function exportPartMesh(part, includeSupports = true) {
+/** Minimal hooks are exported lying on their side: print (X,Y,Z) = (design y, z, x), a proper rotation. */
+function orientForPrint(mesh, orientation) {
+    if (orientation !== 'side') return mesh;
+    const src = mesh.positions;
+    const positions = new Float32Array(src.length);
+    for (let i = 0; i < src.length; i += 3) {
+        positions[i] = src[i + 1];
+        positions[i + 1] = src[i + 2];
+        positions[i + 2] = src[i];
+    }
+    return { ...mesh, positions, bounds: meshBounds({ positions }) };
+}
+
+function partMesh(part, includeSupports) {
     const list = includeSupports && part.supportMeshes.length
         ? [part.mesh, ...part.supportMeshes]
         : [part.mesh];
-    return centerOnBed(mergeMeshes(list));
+    return orientForPrint(mergeMeshes(list), part.printOrientation);
 }
 
-/** Two parts centered on one bed, separated by `gap` mm along x. */
+export function exportPartMesh(part, includeSupports = true) {
+    return centerOnBed(partMesh(part, includeSupports));
+}
+
+/** Two parts centered on one bed, separated by `gap` mm along the bed's wider layout axis. */
 export function exportTwoUpMesh(leftPart, rightPart, gap = 6, includeSupports = true) {
-    const left = centerOnBed(mergeMeshes(
-        includeSupports ? [leftPart.mesh, ...leftPart.supportMeshes] : [leftPart.mesh],
-    ));
-    const right = centerOnBed(mergeMeshes(
-        includeSupports ? [rightPart.mesh, ...rightPart.supportMeshes] : [rightPart.mesh],
-    ));
+    const left = exportPartMesh(leftPart, includeSupports);
+    const right = exportPartMesh(rightPart, includeSupports);
     const wl = left.bounds.max[0] - left.bounds.min[0];
     const wr = right.bounds.max[0] - right.bounds.min[0];
-    const xl = -(gap / 2 + wl / 2);
-    const xr = gap / 2 + wr / 2;
-    const merged = mergeMeshes([
-        translateMesh(left, [xl, 0, 0]),
-        translateMesh(right, [xr, 0, 0]),
-    ]);
-    return centerOnBed(merged);
+    const dl = left.bounds.max[1] - left.bounds.min[1];
+    const dr = right.bounds.max[1] - right.bounds.min[1];
+    const side = leftPart.printOrientation === 'side';
+    const a = side
+        ? translateMesh(left, [0, -(gap / 2 + dl / 2), 0])
+        : translateMesh(left, [-(gap / 2 + wl / 2), 0, 0]);
+    const b = side
+        ? translateMesh(right, [0, gap / 2 + dr / 2, 0])
+        : translateMesh(right, [gap / 2 + wr / 2, 0, 0]);
+    return centerOnBed(mergeMeshes([a, b]));
 }
 
 function facetNormal(a, b, c) {
@@ -44,8 +60,7 @@ export function meshToBinarySTL(mesh, headerText = 'SKADIS Bracket Generator') {
     const buffer = new ArrayBuffer(84 + facets * 50);
     const view = new DataView(buffer);
     const bytes = new Uint8Array(buffer);
-    const encoder = new TextEncoder();
-    const header = encoder.encode(headerText).slice(0, 80);
+    const header = new TextEncoder().encode(headerText).slice(0, 80);
     bytes.set(header, 0);
     view.setUint32(80, facets, true);
     let offset = 84;

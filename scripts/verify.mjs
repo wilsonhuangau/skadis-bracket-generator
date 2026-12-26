@@ -49,17 +49,27 @@ for (const type of ['hooks', 'plates', 'full']) {
             ok(stl.length === 84 + facets * 50, `${type} ${size.width} ${part.key}: STL length`);
             ok(out.bounds.min[2] === 0, `${type} ${size.width} ${part.key}: sits on z=0`);
             ok(Math.abs(out.bounds.min[0] + out.bounds.max[0]) < 1e-3, `${type} ${size.width} ${part.key}: centered x`);
-            // height of upright part should be ~58mm
+            // exported print height (upright = 58mm, minimal side-lying = arm width)
             const h = out.bounds.max[2] - out.bounds.min[2];
-            ok(Math.abs(h - (SKADIS.plateTop + layout.params.plateThickness)) < 0.05, `${type} ${size.width} ${part.key}: height ${h.toFixed(2)}`);
-            // supports, if any, stand on bed and stay 0.2 below lips
+            ok(Math.abs(h - layout.stats.printHeight) < 0.05, `${type} ${size.width} ${part.key}: print height ${h.toFixed(2)} vs ${layout.stats.printHeight.toFixed(2)}`);
+            // supports, if any, stand on the bed and stay 0.2 below the overhang
+            const side = layout.stats.printOrientation === 'side';
+            const x0 = -layout.stats.partWidth / 2;
             for (const s of part.supportMeshes) {
                 ok(s.volume > 1, `${type} ${size.width} ${part.key}: support volume`);
-                ok(Math.abs(s.bounds.min[2] - (-layout.params.plateThickness)) < 1e-6, `${type} ${size.width} ${part.key}: support on bed`);
-                const top = s.bounds.max[2];
-                const isLow = Math.abs(top - (8 - SKADIS.tabHeight / 2 - SKADIS.lipDrop - 0.2)) < 1e-3;
-                const isHigh = Math.abs(top - (48 - SKADIS.tabHeight / 2 - SKADIS.lipDrop - 0.2)) < 1e-3;
-                ok(isLow || isHigh, `${type} ${size.width} ${part.key}: support top ${top} sits 0.2 below a lip`);
+                if (side) {
+                    ok(Math.abs(s.bounds.min[0] - x0) < 1e-6, `${type} ${size.width} ${part.key}: side support on bed x`);
+                    const top = s.bounds.max[0];
+                    const isHook = Math.abs(top - (-layout.constants.halfTab - 0.2)) < 1e-3;
+                    const isRib = Math.abs(top - (-SKADIS.minimalRibThickness / 2 - 0.2)) < 1e-3;
+                    ok(isHook || isRib, `${type} ${size.width} ${part.key}: side support top ${top} sits 0.2 below hook/rib`);
+                } else {
+                    ok(Math.abs(s.bounds.min[2] - (-layout.params.plateThickness)) < 1e-6, `${type} ${size.width} ${part.key}: support on bed`);
+                    const top = s.bounds.max[2];
+                    const isLow = Math.abs(top - (8 - SKADIS.tabHeight / 2 - SKADIS.lipDrop - 0.2)) < 1e-3;
+                    const isHigh = Math.abs(top - (48 - SKADIS.tabHeight / 2 - SKADIS.lipDrop - 0.2)) < 1e-3;
+                    ok(isLow || isHigh, `${type} ${size.width} ${part.key}: support top ${top} sits 0.2 below a lip`);
+                }
             }
             // parse the binary STL back: finite vertices, unit normals, on-bed bounds
             if (size.width === 160) {
@@ -111,9 +121,19 @@ for (const type of ['hooks', 'plates']) {
     const right = result.parts.find((p) => p.key === 'right');
     const two = exportTwoUpMesh(left, right, 6, true);
     const w = two.bounds.max[0] - two.bounds.min[0];
-    const wl = exportPartMesh(left, true).bounds;
-    const expected = (wl.max[0] - wl.min[0]) * 2 + 6;
-    ok(Math.abs(w - expected) < 0.05, `${type}: two-up width ${w.toFixed(2)} vs ${expected.toFixed(2)}`);
+    const d = two.bounds.max[1] - two.bounds.min[1];
+    const expectedW = left.printOrientation === 'side'
+        ? leftPartWidth(result.layout)
+        : leftPartWidth(result.layout) * 2 + 6;
+    const expectedD = left.printOrientation === 'side'
+        ? result.layout.stats.printDepth * 2 + 6
+        : result.layout.stats.printDepth;
+    ok(Math.abs(w - expectedW) < 0.05, `${type}: two-up width ${w.toFixed(2)} vs ${expectedW.toFixed(2)}`);
+    ok(Math.abs(d - expectedD) < 0.05, `${type}: two-up depth ${d.toFixed(2)} vs ${expectedD.toFixed(2)}`);
+}
+
+function leftPartWidth(layout) {
+    return layout.stats.printOrientation === 'side' ? layout.stats.printWidth : layout.stats.partWidth;
 }
 
 // Supports toggle
@@ -153,13 +173,16 @@ for (const width of [60, 80, 100, 160, 180, 200, 300]) {
     ok(Math.abs((right.xRange[0] + right.xRange[1]) / 2) < 1e-9, `hooks ${width}: local arm centered on hook column`);
 }
 
-// 极简模式：托臂前延并加 45° 三角加强筋，物品起点后移，可用深度不变
+// 极简模式：侧躺 T（背板下延）+ 托板下方居中三角加强筋 + 侧放打印
 const gussetMin = buildBracket({ ...DEFAULT_PARAMS, type: 'hooks' });
 const gussetPlates = buildBracket({ ...DEFAULT_PARAMS, type: 'plates' });
-ok(gussetMin.layout.constants.gussetRun === 14, 'hooks gussetRun = 14mm');
-ok(gussetMin.layout.constants.itemBackY === gussetMin.layout.constants.tb + 14, 'hooks item starts behind gusset');
-ok(Math.abs(gussetMin.layout.constants.footprintDepth - gussetPlates.layout.constants.footprintDepth - 14) < 1e-9, 'hooks arm is 14mm deeper than plates');
-ok(gussetPlates.layout.constants.gussetRun === 0, 'plates has no gusset');
+ok(gussetMin.layout.constants.minimalTail === 12, 'hooks backplate tail = 12mm below shelf');
+ok(Math.abs(gussetMin.layout.constants.backBottom - (-gussetMin.layout.params.plateThickness - 12)) < 1e-9, 'hooks sideways-T bottom');
+ok(gussetMin.layout.constants.itemBackY === gussetMin.layout.constants.tb, 'hooks item sits flush against backplate');
+ok(Math.abs(gussetMin.layout.constants.footprintDepth - gussetPlates.layout.constants.footprintDepth) < 1e-9, 'hooks arm depth unchanged');
+ok(gussetMin.layout.stats.printOrientation === 'side', 'hooks exported lying on side');
+ok(gussetMin.parts[0].supportMeshes.length === 3, 'hooks side-print has 2 hook supports + 1 rib support');
+ok(gussetPlates.layout.constants.minimalTail === 0, 'plates has no T tail');
 
 // Summary for humans
 console.log(`Geometry checks: ${checks - failures}/${checks} passed, ${failures} failed.`);
