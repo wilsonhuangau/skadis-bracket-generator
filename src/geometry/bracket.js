@@ -308,15 +308,49 @@ export function computeLayout(input) {
     return layout;
 }
 
-function box(x0, y0, z0, x1, y1, z1) {
-    const { Manifold } = kernel();
-    return Manifold.cube([x1 - x0, y1 - y0, z1 - z0]).translate([x0, y0, z0]);
+function roundedRectPoints(width, height, radius, cx = 0, cy = 0, segments = 8) {
+    const r = Math.max(0.01, Math.min(radius, width / 2 - 0.01, height / 2 - 0.01));
+    const hx = width / 2 - r;
+    const hy = height / 2 - r;
+    const points = [];
+    for (const [x, y, start] of [[hx, hy, 0], [-hx, hy, 90], [-hx, -hy, 180], [hx, -hy, 270]]) {
+        for (let i = 0; i <= segments; i++) {
+            const a = ((start + (90 * i) / segments) * Math.PI) / 180;
+            points.push([cx + x + r * Math.cos(a), cy + y + r * Math.sin(a)]);
+        }
+    }
+    return points;
 }
 
-/** Extrude a polygon drawn in the (y, z) plane across x from x0 to x1. */
-function extrudeYZ(points, x0, x1) {
+/** Rounded rectangular prism (all 12 edges and 8 corners filleted by r), via intersection of three rounded extrusions. */
+function box(x0, y0, z0, x1, y1, z1, r = 1.6) {
     const { CrossSection } = kernel();
-    const section = new CrossSection([points]);
+    const w = x1 - x0, d = y1 - y0, h = z1 - z0;
+    const rr = Math.max(0.01, Math.min(r, w / 2 - 0.01, d / 2 - 0.01, h / 2 - 0.01));
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, cz = (z0 + z1) / 2;
+    const prismZ = new CrossSection([roundedRectPoints(w, d, rr, cx, cy)]).extrude(h).translate([0, 0, z0]);
+    const prismY = new CrossSection([roundedRectPoints(w, h, rr, cx, cz)]).extrude(d).warp((v) => {
+        const [a, b, c] = [v[0], v[1], v[2]];
+        v[0] = a; v[1] = y1 - c; v[2] = b;
+    });
+    const prismX = extrudeYZ(roundedRectPoints(d, h, rr, cy, cz), x0, x1);
+    return prismZ.intersect(prismY).intersect(prismX);
+}
+
+/** Round the corners of a 2D polygon profile (CrossSection offset trick). */
+function roundProfile(points, r) {
+    const { CrossSection } = kernel();
+    return new CrossSection([points])
+        .offset(-r, 'Round', 2, 12)
+        .offset(2 * r, 'Round', 2, 12)
+        .offset(-r, 'Round', 2, 12)
+        .simplify(0.01);
+}
+
+/** Extrude a polygon or CrossSection drawn in the (y, z) plane across x from x0 to x1. */
+function extrudeYZ(profile, x0, x1) {
+    const { CrossSection } = kernel();
+    const section = Array.isArray(profile) ? new CrossSection([profile]) : profile;
     return section.extrude(x1 - x0).warp((v) => {
         const [a, b, c] = [v[0], v[1], v[2]];
         v[0] = c + x0;
@@ -329,15 +363,17 @@ function addHook(solids, layout, column, hookZ) {
     const { halfTab, boardT, yLipFront, yLipBack, ts } = layout.constants;
     const tabHalf = SKADIS.tabHeight / 2;
     const neckStartY = yLipFront - 0.5;
+    const tabR = Math.min(1.2, halfTab - 0.3, tabHalf - 0.1);
+    const lipR = Math.min(1.0, SKADIS.lipThickness / 2 - 0.1, halfTab - 0.3);
     // Neck: passes through the board slot and reaches into the lip behind the board.
     solids.push(box(
         column - halfTab, neckStartY, hookZ - tabHalf,
-        column + halfTab, 0.5, hookZ + tabHalf,
+        column + halfTab, 0.5, hookZ + tabHalf, tabR,
     ));
     // Lip: hangs 6 mm below the tab bottom, 3 mm thick, behind the board.
     solids.push(box(
         column - halfTab, yLipBack, hookZ - tabHalf - SKADIS.lipDrop,
-        column + halfTab, yLipFront, hookZ + tabHalf,
+        column + halfTab, yLipFront, hookZ + tabHalf, lipR,
     ));
     void boardT; void ts;
 }
@@ -401,36 +437,36 @@ function makeSideRibSupport(layout, x0) {
 
 function makeSectionSolid(layout, section) {
     const { Manifold } = kernel();
-    const { ts, tb, lipH, lipT, yFront, yLipFront, zTop, ribT, ribBackHeight, boardT, backBottom, ribRun } = layout.constants;
+    const { ts, tb, lipH, lipT, yFront, yLipFront, zTop, ribT, ribBackHeight, boardT, backBottom, ribRun, minimalTail } = layout.constants;
     const p = layout.params;
     const [x0, x1] = section.xRange;
     const solids = [];
 
     // Shelf / arm plate, top surface at z = 0.
-    solids.push(box(x0, 0, -ts, x1, yFront, 0));
+    solids.push(box(x0, 0, -ts, x1, yFront, 0, Math.min(2.0, ts / 2 - 0.1)));
     // Back plate: sideways T in minimal mode extends a little below the shelf.
-    solids.push(box(x0, 0, backBottom, x1, tb, zTop));
+    solids.push(box(x0, 0, backBottom, x1, tb, zTop, Math.min(2.2, tb / 2 - 0.1)));
     // Front lip.
     if (lipH > 0.01) {
-        solids.push(box(x0, yFront - lipT, -ts, x1, yFront, lipH));
+        solids.push(box(x0, yFront - lipT, -ts, x1, yFront, lipH, Math.min(1.8, lipT / 2 - 0.1)));
     }
     // 极简模式：托板下方、垂直墙面的居中三角加强筋（沿 x 薄片，只起强化作用，不占用物品空间）。
     if (p.type === 'hooks') {
         const halfRib = SKADIS.minimalRibThickness / 2;
-        solids.push(extrudeYZ([
+        solids.push(extrudeYZ(roundProfile([
             [tb, backBottom],
             [tb + ribRun, -ts],
             [tb, -ts],
-        ], -halfRib, halfRib));
+        ], Math.min(1.0, minimalTail / 3)), -halfRib, halfRib));
     }
     // Outer side walls: low lip at the front, sweeping up to a deep gusset at the back.
     if (layout.constants.sideWalls) {
-        const profile = [
+        const profile = roundProfile([
             [tb, -ts],
             [yFront, -ts],
             [yFront, lipH],
             [tb, ribBackHeight],
-        ];
+        ], 1.2);
         for (const side of section.wallSides) {
             if (side === 'right') solids.push(extrudeYZ(profile, x1 - ribT, x1));
             if (side === 'left') solids.push(extrudeYZ(profile, x0, x0 + ribT));

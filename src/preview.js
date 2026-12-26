@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 const BOARD = {
     xMin: -380, xMax: 380,
@@ -104,22 +105,6 @@ export function createPreview(container) {
     boardBack.receiveShadow = true;
     scene.add(boardBack);
 
-    // Thin perimeter rim so the 5 mm board thickness reads at the edges.
-    const edgeMat = new THREE.MeshStandardMaterial({ color: 0xd8bf8f, roughness: 0.9 });
-    const edgeDepth = BOARD.thickness + 0.02;
-    const edgeZ = (BOARD.thickness - 0.02) / 2;
-    const edgeT = 0.6;
-    for (const x of [BOARD.xMin, BOARD.xMax]) {
-        const strip = new THREE.Mesh(new THREE.BoxGeometry(edgeT, BOARD.height, edgeDepth), edgeMat);
-        strip.position.set(x, boardCenterZ, edgeZ);
-        scene.add(strip);
-    }
-    for (const z of [BOARD.zMin, BOARD.zMax]) {
-        const strip = new THREE.Mesh(new THREE.BoxGeometry(BOARD.width, edgeT, edgeDepth), edgeMat);
-        strip.position.set(0, z, edgeZ);
-        scene.add(strip);
-    }
-
     // --- Bracket group ---
     const bracketGroup = new THREE.Group();
     scene.add(bracketGroup);
@@ -142,12 +127,6 @@ export function createPreview(container) {
         clearcoat: 0.35,
         clearcoatRoughness: 0.35,
     });
-    const itemEdgeMaterial = new THREE.LineBasicMaterial({
-        color: 0xe28a2d,
-        transparent: true,
-        opacity: 0.62,
-    });
-
     let lastZBase = null;
     let currentLayout = null;
     let framedLayoutKey = null;
@@ -167,10 +146,6 @@ export function createPreview(container) {
         boardMat.needsUpdate = true;
         boardFront.receiveShadow = !boardTransparent;
         boardBack.receiveShadow = !boardTransparent;
-        edgeMat.transparent = boardTransparent;
-        edgeMat.opacity = boardTransparent ? 0.3 : 1;
-        edgeMat.depthWrite = !boardTransparent;
-        edgeMat.needsUpdate = true;
         // Model: all bracket meshes share one material.
         bracketMaterial.transparent = modelTransparent;
         bracketMaterial.opacity = modelTransparent ? 0.32 : 1;
@@ -194,9 +169,13 @@ export function createPreview(container) {
         bg.addColorStop(1, '#e2c794');
         ctx.fillStyle = bg;
         ctx.fillRect(0, 0, W, H);
-        // alphaMap: white = solid wood, black = through-slot
-        actx.fillStyle = '#ffffff';
+        // alphaMap: white = solid wood, black = through-slot; board outer corners R8.3 like SKÅDIS
+        actx.fillStyle = '#000000';
         actx.fillRect(0, 0, W, H);
+        actx.fillStyle = '#ffffff';
+        actx.beginPath();
+        actx.roundRect(0, 0, W, H, 8.3 * CANVAS_PX_PER_MM);
+        actx.fill();
 
         // deterministic soft wood grain
         let seed = 20260311;
@@ -291,14 +270,11 @@ export function createPreview(container) {
         const p = layout.params;
         const itemBack = layout.constants.itemBackY;
         const itemH = Math.min(42, Math.max(22, p.depth * 0.27));
-        const geo = new THREE.BoxGeometry(p.width, itemH, p.depth);
+        const geo = new RoundedBoxGeometry(p.width, itemH, p.depth, 4, 4);
         const mesh = new THREE.Mesh(geo, itemMaterial);
         mesh.position.set(0, itemH / 2, -(itemBack + p.depth / 2));
         mesh.castShadow = false;
         itemGroup.add(mesh);
-        const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo), itemEdgeMaterial);
-        edges.position.copy(mesh.position);
-        itemGroup.add(edges);
     }
 
     function fitCamera(layout = currentLayout, force = true) {
