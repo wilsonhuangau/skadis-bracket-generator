@@ -37,6 +37,8 @@ const els = {
     vpChip: $('vpChip'),
     autoRotateBtn: $('autoRotateBtn'),
     resetViewBtn: $('resetViewBtn'),
+    boardAlphaBtn: $('boardAlphaBtn'),
+    modelAlphaBtn: $('modelAlphaBtn'),
     toast: $('toast'),
     armWidthField: $('armWidthField'),
     armWidthLabel: $('armWidthLabel'),
@@ -414,6 +416,19 @@ function wireEvents() {
         preview.setAutoRotate(next);
     });
     els.resetViewBtn.addEventListener('click', () => preview.resetView());
+
+    els.boardAlphaBtn.addEventListener('click', () => {
+        const on = els.boardAlphaBtn.getAttribute('aria-pressed') !== 'true';
+        els.boardAlphaBtn.setAttribute('aria-pressed', String(on));
+        preview.setBoardTransparent(on);
+        showToast(on ? '洞洞板已半透明：钩舌落在槽底是正常挂稳位置' : '洞洞板已恢复不透明');
+    });
+    els.modelAlphaBtn.addEventListener('click', () => {
+        const on = els.modelAlphaBtn.getAttribute('aria-pressed') !== 'true';
+        els.modelAlphaBtn.setAttribute('aria-pressed', String(on));
+        preview.setModelTransparent(on);
+        showToast(on ? '模型已半透明' : '模型已恢复不透明');
+    });
 }
 
 /* ------------------------------------------------------------------ */

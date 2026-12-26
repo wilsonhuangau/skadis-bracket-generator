@@ -124,7 +124,25 @@ export function createPreview(container) {
     let currentLayout = null;
     let framedLayoutKey = null;
     let userHasOrbited = false;
+    let boardTransparent = false;
+    let modelTransparent = false;
     controls.addEventListener('start', () => { userHasOrbited = true; });
+
+    function applyTransparency() {
+        // Board: hide the opaque backing slab and let the textured front plane show the hooks behind it.
+        boardMat.transparent = boardTransparent;
+        boardMat.opacity = boardTransparent ? 0.34 : 1;
+        boardMat.depthWrite = !boardTransparent;
+        boardMat.needsUpdate = true;
+        boardPlane.receiveShadow = !boardTransparent;
+        boardBack.visible = !boardTransparent;
+        // Model: all bracket meshes share one material.
+        bracketMaterial.transparent = modelTransparent;
+        bracketMaterial.opacity = modelTransparent ? 0.32 : 1;
+        bracketMaterial.depthWrite = !modelTransparent;
+        bracketMaterial.side = modelTransparent ? THREE.DoubleSide : THREE.FrontSide;
+        bracketMaterial.needsUpdate = true;
+    }
 
     function drawBoard(zBase) {
         const ctx = boardCanvas.getContext('2d');
@@ -305,6 +323,16 @@ export function createPreview(container) {
         controls.autoRotateSpeed = 1.1;
     }
 
+    function setBoardTransparent(enabled) {
+        boardTransparent = Boolean(enabled);
+        applyTransparency();
+    }
+
+    function setModelTransparent(enabled) {
+        modelTransparent = Boolean(enabled);
+        applyTransparency();
+    }
+
     function resize() {
         const w = Math.max(1, container.clientWidth);
         const h = Math.max(1, container.clientHeight);
@@ -325,5 +353,11 @@ export function createPreview(container) {
     controls.target.set(0, 28, -45);
     controls.update();
 
-    return { update, resetView, setAutoRotate };
+    return {
+        update,
+        resetView,
+        setAutoRotate,
+        setBoardTransparent,
+        setModelTransparent,
+    };
 }
