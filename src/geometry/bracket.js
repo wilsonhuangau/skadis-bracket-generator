@@ -31,7 +31,7 @@ export const TYPES = Object.freeze([
         id: 'hooks',
         name: '极简挂钩',
         tag: '最省料',
-        desc: '左右各一个窄挂钩托臂，托住物品两侧边缘，用料最少、打印最快。',
+        desc: '左右各一片窄托臂底板，只带最外侧前挡边，没有左右挡板；用料最少、打印最快。',
     },
     {
         id: 'plates',
@@ -109,7 +109,9 @@ export function computeLayout(input) {
     const fc = p.frontClearance;
     const boardT = p.boardThickness;
     const halfTab = halfTabWidth(p);
-    const ribT = p.sideWalls ? SKADIS.ribThickness : 0;
+    // 极简挂钩只保留托臂底板 + 最外侧前挡边，不要左右挡板/加强筋。
+    const sideWalls = Boolean(p.sideWalls && p.type !== 'hooks');
+    const ribT = sideWalls ? SKADIS.ribThickness : 0;
     const yFront = tb + p.depth + fc + (hasLip ? lipT : 0);
     const yLipFront = -(boardT + SKADIS.boardGap);
     const yLipBack = yLipFront - SKADIS.lipThickness;
@@ -123,7 +125,7 @@ export function computeLayout(input) {
     const layout = {
         params: p,
         constants: {
-            ts, tb, lipH, lipT, cs, fc, boardT, halfTab, ribT, yFront, yLipFront, yLipBack,
+            ts, tb, lipH, lipT, cs, fc, boardT, halfTab, ribT, sideWalls, yFront, yLipFront, yLipBack,
             bedZ, zTop, footprintDepth, height, usableDepth, ribBackHeight: Math.max(SKADIS.ribBackHeight, lipH),
         },
         sections: [],
@@ -159,7 +161,7 @@ export function computeLayout(input) {
             key: 'full',
             side: 'both',
             xRange: [x0, x1],
-            wallSides: p.sideWalls ? ['left', 'right'] : [],
+            wallSides: sideWalls ? ['left', 'right'] : [],
             columns,
         });
         layout.parts.push({
@@ -210,14 +212,14 @@ export function computeLayout(input) {
             key: 'right',
             side: 'right',
             xRange: rightRange,
-            wallSides: p.sideWalls ? ['right'] : [],
+            wallSides: sideWalls ? ['right'] : [],
             columns: [0],
         });
         layout.sections.push({
             key: 'left',
             side: 'left',
             xRange: leftRange,
-            wallSides: p.sideWalls ? ['left'] : [],
+            wallSides: sideWalls ? ['left'] : [],
             columns: [0],
         });
         layout.parts.push(
@@ -339,7 +341,7 @@ function makeSectionSolid(layout, section) {
         solids.push(box(x0, yFront - lipT, -ts, x1, yFront, lipH));
     }
     // Outer side walls: low lip at the front, sweeping up to a deep gusset at the back.
-    if (p.sideWalls) {
+    if (layout.constants.sideWalls) {
         const profile = [
             [tb, -ts],
             [yFront, -ts],

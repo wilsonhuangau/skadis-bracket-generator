@@ -41,6 +41,7 @@ const els = {
     armWidthField: $('armWidthField'),
     armWidthLabel: $('armWidthLabel'),
     sideWallsLabel: $('sideWallsLabel'),
+    sideWallsToggle: $('sideWallsToggle'),
 };
 
 const preview = createPreview($('viewport'));
@@ -53,7 +54,8 @@ const CHECK_SVG = `<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.3
 
 function typeIcon(id) {
     const ghost = `<rect class="ic-ghost" x="18" y="5" width="30" height="16" rx="3.5" fill="rgba(255,174,85,0.14)" stroke-width="1.35" stroke-dasharray="3 2.4"/>`;
-    const walls = state.sideWalls
+    // 极简挂钩没有左右挡板，只保留底板和前挡边。
+    const walls = state.sideWalls && id !== 'hooks'
         ? `<rect x="14.3" y="12.2" width="2.2" height="12.4" rx="1" fill="currentColor"/><rect x="49.5" y="12.2" width="2.2" height="12.4" rx="1" fill="currentColor"/>`
         : '';
     let arms = '';
@@ -121,6 +123,7 @@ function syncDynamicField() {
     const isFull = state.type === 'full';
     const armInput = $('armWidth');
     els.armWidthField.hidden = isFull;
+    els.sideWallsToggle.hidden = state.type === 'hooks';
     if (!isFull) {
         const limits = state.type === 'hooks' ? PARAM_LIMITS.hookWidth : PARAM_LIMITS.plateWidth;
         armInput.min = limits[0];
@@ -129,6 +132,9 @@ function syncDynamicField() {
         els.armWidthLabel.textContent = state.type === 'hooks' ? '挂钩托臂宽' : '单侧托板宽';
     }
     els.sideWallsLabel.textContent = isFull ? '左右侧挡边' : '外侧加强挡边';
+    els.sideWallsLabel.closest('.toggle-text').querySelector('small').textContent = state.type === 'hooks'
+        ? '极简模式不使用左右挡板'
+        : (isFull ? '后高前低，兼顾侧向限位与加强' : '后高前低，兼作侧向限位与加强筋');
     const type = TYPES.find((t) => t.id === state.type);
     els.vpTypeLabel.textContent = type?.name ?? '';
     for (const card of els.typeList.querySelectorAll('.type-card')) {

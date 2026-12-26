@@ -129,6 +129,16 @@ const pureVol = pure.parts[0].mesh.volume;
 const wallVol = withSup.parts[0].mesh.volume;
 ok(wallVol > pureVol * 1.1, 'side walls add material');
 
+// 极简挂钩 never has side walls, regardless of the sideWalls flag
+const hooksOn = buildBracket({ ...DEFAULT_PARAMS, type: 'hooks', sideWalls: true });
+const hooksOff = buildBracket({ ...DEFAULT_PARAMS, type: 'hooks', sideWalls: false });
+ok(hooksOn.layout.constants.sideWalls === false, 'hooks ignores sideWalls (effective false)');
+ok(Math.abs(hooksOn.parts[0].mesh.volume - hooksOff.parts[0].mesh.volume) < 1e-6, 'hooks volume identical with sideWalls on/off');
+const platesWalls = buildBracket({ ...DEFAULT_PARAMS, type: 'plates', sideWalls: true });
+const platesNoWalls = buildBracket({ ...DEFAULT_PARAMS, type: 'plates', sideWalls: false });
+ok(platesWalls.layout.constants.sideWalls === true, 'plates keeps side walls when requested');
+ok(platesWalls.parts[0].mesh.volume > platesNoWalls.parts[0].mesh.volume * 1.05, 'plates side walls add material');
+
 // Summary for humans
 console.log(`Geometry checks: ${checks - failures}/${checks} passed, ${failures} failed.`);
 for (const type of ['hooks', 'plates', 'full']) {
