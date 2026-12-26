@@ -25,6 +25,26 @@ export const WALL_COLORS = Object.freeze([
 ]);
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+const mod = (value, m) => ((value % m) + m) % m;
+
+/** Parity (0/1) of the bracket's local hook columns in 20 mm lattice units. */
+export function hookColumnParity(layout) {
+    const column = layout.columns?.[0] ?? 0;
+    return mod(Math.round(column / 20), 2);
+}
+
+/** Required slot-row residue (mod 40) for placing hook column index m on a board with zBase. */
+export function mountZResidue(layout, m, boardZBase) {
+    const actualParity = mod(m + hookColumnParity(layout), 2);
+    return mod(boardZBase - 13 + 20 * actualParity, 40);
+}
+
+/** True when (x, z) puts every hook of this layout on a pegboard slot centre row/column. */
+export function isValidWallMount(layout, x, z, boardZBase) {
+    const m = x / 20;
+    if (Math.abs(m - Math.round(m)) > 1e-6) return false;
+    return Math.abs(mod(z, 40) - mountZResidue(layout, Math.round(m), boardZBase)) < 1e-6;
+}
 
 /** Horizontal half-extent of a wall item, including its generated bracket footprint. */
 export function itemHalfWidth(layout) {
@@ -69,6 +89,58 @@ export function clampWallPosition(layout, x, z) {
     return { x, z };
 }
 
+/**
+ * Snap a desired item position to the nearest pegboard mount where every hook
+ * enters a real slot (x on 20 mm columns, z on the parity-matched 40 mm row phase).
+ */
+export function snapWallMount(layout, x, z, boardZBase) {
+    const r = wallPositionRange(layout);
+    const mMin = Math.ceil(r.minX / 20 - 1e-9);
+    const mMax = Math.floor(r.maxX / 20 + 1e-9);
+    let best = null;
+    let bestDist = Infinity;
+    for (let m = mMin; m <= mMax; m++) {
+        const sx = 20 * m;
+        const residue = mountZResidue(layout, m, boardZBase);
+        const kMin = Math.ceil((r.minZ - residue) / 40 - 1e-9);
+        const kMax = Math.floor((r.maxZ - residue) / 40 + 1e-9);
+        if (kMin > kMax) continue;
+        const k = clamp(Math.round((z - residue) / 40), kMin, kMax);
+        const sz = residue + 40 * k;
+        const dist = (sx - x) ** 2 + (sz - z) ** 2;
+        if (dist < bestDist) {
+            bestDist = dist;
+            best = { x: sx, z: sz };
+        }
+    }
+    return best ?? clampWallPosition(layout, x, z);
+}
+
+/**
+ * Prefer keeping the requested z (used by alignment) and move only horizontally
+ * to the nearest snap-valid column that shares that row phase; fall back to full snap.
+ */
+export function snapWallMountAtZ(layout, x, z, boardZBase) {
+    const r = wallPositionRange(layout);
+    if (z < r.minZ - 1e-6 || z > r.maxZ + 1e-6) return snapWallMount(layout, x, z, boardZBase);
+    const residue = mod(z, 40);
+    const mMin = Math.ceil(r.minX / 20 - 1e-9);
+    const mMax = Math.floor(r.maxX / 20 + 1e-9);
+    let bestX = null;
+    let bestDist = Infinity;
+    for (let m = mMin; m <= mMax; m++) {
+        if (Math.abs(mountZResidue(layout, m, boardZBase) - residue) > 1e-6) continue;
+        const sx = 20 * m;
+        const dist = Math.abs(sx - x);
+        if (dist < bestDist) {
+            bestDist = dist;
+            bestX = sx;
+        }
+    }
+    if (bestX !== null) return { x: bestX, z };
+    return snapWallMount(layout, x, z, boardZBase);
+}
+
 function itemRect(item, pad = 0) {
     const e = itemExtents(item.result.layout);
     return {
@@ -99,9 +171,9 @@ export function wallItemOverlaps(existing, layout, x, z, pad = 0) {
  * Pick a free spot for a new wall item, preferring to sit next to existing items
  * on the same shelf height, then wrapping to rows, then scanning the whole board.
  */
-export function findWallPlacement(existing, newLayout) {
+export function findWallPlacement(existing, newLayout, boardZBase) {
     const e = itemExtents(newLayout);
-    if (!existing.length) return clampWallPosition(newLayout, 0, 0);
+    if (!existing.length) return snapWallMount(newLayout, 0, 0, boardZBase);
 
     const gap = WALL_GAP;
     const existingRects = existing.map((it) => itemRect(it, gap / 2));
@@ -114,35 +186,49 @@ export function findWallPlacement(existing, newLayout) {
         };
         return !existingRects.some((o) => rectsOverlap(r, o));
     };
-    const range = wallPositionRange(newLayout);
-    const candidates = [];
+    const tryMount = (tx, tz) => {
+        const s = snapWallMount(newLayout, tx, tz, boardZBase);
+        return isFree(s.x, s.z) ? s : null;
+    };
     const reversed = [...existing].reverse();
     for (const it of reversed) {
         const ie = itemExtents(it.result.layout);
-        candidates.push({ x: it.x + ie.halfWidth + gap + e.halfWidth, z: it.z });
-        candidates.push({ x: it.x - ie.halfWidth - gap - e.halfWidth, z: it.z });
+        const right = tryMount(it.x + ie.halfWidth + gap + e.halfWidth, it.z);
+        if (right) return right;
+        const left = tryMount(it.x - ie.halfWidth - gap - e.halfWidth, it.z);
+        if (left) return left;
     }
     for (const it of reversed) {
         const ie = itemExtents(it.result.layout);
-        candidates.push({ x: it.x, z: it.z + ie.bottom - gap - e.top });
-        candidates.push({ x: it.x, z: it.z + ie.top + gap - e.bottom });
+        const below = tryMount(it.x, it.z + ie.bottom - gap - e.top);
+        if (below) return below;
+        const above = tryMount(it.x, it.z + ie.top + gap - e.bottom);
+        if (above) return above;
     }
-    // fallback grid near shelf level first, then the rest of the board
-    for (let z = 0; z <= range.maxZ; z += 20) {
-        for (let x = range.minX; x <= range.maxX; x += 20) candidates.push({ x, z });
-    }
-    for (let z = -20; z >= range.minZ; z -= 20) {
-        for (let x = range.minX; x <= range.maxX; x += 20) candidates.push({ x, z });
-    }
-    for (const c of candidates) {
-        if (c.x < range.minX - 1e-6 || c.x > range.maxX + 1e-6) continue;
-        if (c.z < range.minZ - 1e-6 || c.z > range.maxZ + 1e-6) continue;
-        const rounded = { x: Math.round(c.x), z: Math.round(c.z) };
-        if (isFree(rounded.x, rounded.z)) {
-            return clampWallPosition(newLayout, rounded.x, rounded.z);
+    // Fallback: all snap-valid mounts, preferring the one closest to existing items.
+    const range = wallPositionRange(newLayout);
+    const mMin = Math.ceil(range.minX / 20 - 1e-9);
+    const mMax = Math.floor(range.maxX / 20 + 1e-9);
+    const cx = existing.reduce((sum, it) => sum + it.x, 0) / existing.length;
+    const cz = existing.reduce((sum, it) => sum + it.z, 0) / existing.length;
+    let best = null;
+    let bestCost = Infinity;
+    for (let m = mMin; m <= mMax; m++) {
+        const sx = 20 * m;
+        const residue = mountZResidue(newLayout, m, boardZBase);
+        const kMin = Math.ceil((range.minZ - residue) / 40 - 1e-9);
+        const kMax = Math.floor((range.maxZ - residue) / 40 + 1e-9);
+        for (let k = kMin; k <= kMax; k++) {
+            const sz = residue + 40 * k;
+            if (!isFree(sx, sz)) continue;
+            const cost = (sx - cx) ** 2 + (sz - cz) ** 2;
+            if (cost < bestCost) {
+                bestCost = cost;
+                best = { x: sx, z: sz };
+            }
         }
     }
-    return clampWallPosition(newLayout, 0, 0);
+    return best ?? snapWallMount(newLayout, 0, 0, boardZBase);
 }
 
 /**
@@ -150,26 +236,26 @@ export function findWallPlacement(existing, newLayout) {
  * mode = 'left'  -> all left edges share the reference item's left edge
  * mode = 'level' -> all shelf tops (bottom edges) share the reference item's height
  */
-export function alignWallItems(items, mode, anchorId) {
+export function alignWallItems(items, mode, anchorId, boardZBase) {
     if (items.length < 2) return [];
     const anchor = items.find((it) => it.id === anchorId) ?? items[0];
     if (mode === 'left') {
-        const entries = items.map((it) => ({ it, e: itemExtents(it.result.layout) }));
-        const maxHalf = Math.max(...entries.map((entry) => entry.e.halfWidth));
-        const anchorHalf = itemExtents(anchor.result.layout).halfWidth;
-        const minLeft = BOARD.xMin + WALL_MARGIN;
-        const maxLeft = Math.max(minLeft, BOARD.xMax - WALL_MARGIN - 2 * maxHalf);
-        const targetLeft = clamp(anchor.x - anchorHalf, minLeft, maxLeft);
-        return entries.map(({ it, e }) => ({ id: it.id, x: Math.round(targetLeft + e.halfWidth), z: it.z }));
+        const anchorHalf = anchor.result.layout.params.width / 2;
+        const targetLeft = anchor.x - anchorHalf;
+        return items.map((it) => {
+            const half = it.result.layout.params.width / 2;
+            // Snap onto the nearest column that keeps the item's current row phase.
+            const snapped = snapWallMountAtZ(it.result.layout, targetLeft + half, it.z, boardZBase);
+            return { id: it.id, x: snapped.x, z: snapped.z };
+        });
     }
     if (mode === 'level') {
-        const entries = items.map((it) => ({ it, e: itemExtents(it.result.layout) }));
-        const maxTop = Math.max(...entries.map((entry) => entry.e.top));
-        const minBottom = Math.min(...entries.map((entry) => entry.e.bottom));
-        const minZ = BOARD.zMin + WALL_MARGIN - minBottom;
-        const maxZ = Math.max(minZ, BOARD.zMax - WALL_MARGIN - maxTop);
-        const targetZ = clamp(anchor.z, minZ, maxZ);
-        return entries.map(({ it }) => ({ id: it.id, x: it.x, z: Math.round(targetZ) }));
+        const targetZ = anchor.z;
+        return items.map((it) => {
+            // Keep each item's x as close as possible while matching the anchor row phase.
+            const snapped = snapWallMountAtZ(it.result.layout, it.x, targetZ, boardZBase);
+            return { id: it.id, x: snapped.x, z: snapped.z };
+        });
     }
     return [];
 }

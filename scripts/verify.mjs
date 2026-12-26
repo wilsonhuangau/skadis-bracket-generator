@@ -11,7 +11,7 @@ import {
     exportPartMesh, exportTwoUpMesh, meshToBinarySTL,
 } from '../src/geometry/stl.js';
 import {
-    BOARD, alignWallItems, clampWallPosition, findWallPlacement, itemExtents, wallItemOverlaps,
+    BOARD, alignWallItems, clampWallPosition, findWallPlacement, isValidWallMount, itemExtents, snapWallMount, wallItemOverlaps,
 } from '../src/wall.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -174,12 +174,15 @@ ok(heightCase.parts.every((part, i) => part.mesh.volume === heightBase.parts[i].
 const wallBase = buildBracket({ ...DEFAULT_PARAMS, type: 'hooks', itemHeight: 40 });
 const wallWide = buildBracket({ ...DEFAULT_PARAMS, width: 210, depth: 140, type: 'full', itemHeight: 30 });
 const wallBox = buildBracket({ ...DEFAULT_PARAMS, width: 100, depth: 90, type: 'plates', itemHeight: 60 });
+const wallBoardZBase = wallBase.boardLattice.zBase;
+const p1 = snapWallMount(wallBase.layout, 0, 0, wallBoardZBase);
+ok(p1.x === 0 && p1.z === 0, 'first wall item mounts at origin on its lattice');
 const wallItems = [
-    { id: 1, x: 0, z: 0, result: wallBase },
+    { id: 1, x: p1.x, z: p1.z, result: wallBase },
 ];
-const p2 = findWallPlacement(wallItems, wallWide.layout);
+const p2 = findWallPlacement(wallItems, wallWide.layout, wallBoardZBase);
 wallItems.push({ id: 2, x: p2.x, z: p2.z, result: wallWide });
-const p3 = findWallPlacement(wallItems, wallBox.layout);
+const p3 = findWallPlacement(wallItems, wallBox.layout, wallBoardZBase);
 wallItems.push({ id: 3, x: p3.x, z: p3.z, result: wallBox });
 const intersects = (a, b) => a.left < b.right && a.right > b.left && a.bottom < b.top && a.top > b.bottom;
 const rectOf = (it) => {
@@ -190,6 +193,7 @@ for (const it of wallItems) {
     const r = rectOf(it);
     ok(r.left >= BOARD.xMin - 1e-6 && r.right <= BOARD.xMax + 1e-6, `wall item ${it.id}: fits horizontal board bounds`);
     ok(r.bottom >= BOARD.zMin - 1e-6 && r.top <= BOARD.zMax + 1e-6, `wall item ${it.id}: fits vertical board bounds`);
+    ok(isValidWallMount(it.result.layout, it.x, it.z, wallBoardZBase), `wall item ${it.id}: hooks snap to pegboard slots`);
 }
 for (let i = 0; i < wallItems.length; i++) {
     for (let j = i + 1; j < wallItems.length; j++) {
@@ -204,26 +208,34 @@ for (const res of [wallBase, wallWide, wallBox]) {
     ok(r.x + e.halfWidth <= BOARD.xMax && r.x - e.halfWidth >= BOARD.xMin, 'clampWallPosition keeps item horizontally on board');
     ok(r.z + e.top <= BOARD.zMax && r.z + e.bottom >= BOARD.zMin, 'clampWallPosition keeps item vertically on board');
 }
-const leftAligned = alignWallItems(wallItems, 'left', 2);
+for (const res of [wallBase, wallWide, wallBox]) {
+    const s = snapWallMount(res.layout, 123, -47, wallBoardZBase);
+    const e = itemExtents(res.layout);
+    ok(isValidWallMount(res.layout, s.x, s.z, wallBoardZBase), 'drag target snaps onto a valid hook slot mount');
+    ok(s.x + e.halfWidth <= BOARD.xMax && s.x - e.halfWidth >= BOARD.xMin, 'snapped mount stays horizontally on board');
+    ok(s.z + e.top <= BOARD.zMax && s.z + e.bottom >= BOARD.zMin, 'snapped mount stays vertically on board');
+    ok(Math.abs(s.x - 123) <= 10 + 1e-6, 'snap picks the nearest 20 mm column');
+}
+const leftAligned = alignWallItems(wallItems, 'left', 2, wallBoardZBase);
 ok(leftAligned.length === 3, 'align left returns all wall items');
-ok(leftAligned.every((u) => {
-    const it = wallItems.find((w) => w.id === u.id);
-    const e = itemExtents(it.result.layout);
+{
     const anchor = wallItems.find((w) => w.id === 2);
-    const ae = itemExtents(anchor.result.layout);
-    return Math.abs((u.x - e.halfWidth) - (anchor.x - ae.halfWidth)) < 1e-6;
-}), 'align left matches every left edge to anchor');
-ok(leftAligned.every((u) => {
-    const it = wallItems.find((w) => w.id === u.id);
-    return u.z === it.z;
-}), 'align left keeps vertical positions');
-const levelAligned = alignWallItems(wallItems, 'level', 1);
+    const anchorLeft = anchor.x - anchor.result.layout.params.width / 2;
+    ok(leftAligned.every((u) => {
+        const it = wallItems.find((w) => w.id === u.id);
+        const half = it.result.layout.params.width / 2;
+        return isValidWallMount(it.result.layout, u.x, u.z, wallBoardZBase)
+            && u.z === it.z
+            && Math.abs((u.x - half) - anchorLeft) <= 20 + 1e-6;
+    }), 'align left snaps hooks to slots with left edges nearest anchor');
+}
+const levelAligned = alignWallItems(wallItems, 'level', 1, wallBoardZBase);
 ok(levelAligned.length === 3, 'align level returns all wall items');
 ok(levelAligned.every((u) => u.z === 0), 'align level shares anchor shelf height');
 ok(levelAligned.every((u) => {
     const it = wallItems.find((w) => w.id === u.id);
-    return u.x === it.x;
-}), 'align level keeps horizontal positions');
+    return isValidWallMount(it.result.layout, u.x, u.z, wallBoardZBase) && Math.abs(u.x - it.x) <= 20 + 1e-6;
+}), 'align level snaps x parity to keep hooks on slots');
 
 // Summary for humans
 console.log(`Geometry checks: ${checks - failures}/${checks} passed, ${failures} failed.`);

@@ -20,9 +20,8 @@ import {
     BOARD,
     WALL_COLORS,
     alignWallItems,
-    clampWallPosition,
     findWallPlacement,
-    itemExtents,
+    snapWallMount,
     wallItemOverlaps,
 } from './wall.js';
 
@@ -74,6 +73,7 @@ let wallMode = false;
 let wallItems = [];
 let selectedWallId = null;
 let nextWallId = 1;
+let wallBoardZBase = null;
 
 /* ------------------------------------------------------------------ */
 /*  Icons                                                              */
@@ -343,8 +343,12 @@ function wallColor(item) {
 function makeWallItemFromState() {
     const params = normalizeParams(state);
     const result = buildBracket(params);
+    if (wallBoardZBase === null) {
+        wallBoardZBase = result.boardLattice.zBase;
+        preview.setWallBoardZBase(wallBoardZBase);
+    }
     const id = nextWallId++;
-    const placement = findWallPlacement(wallItems, result.layout);
+    const placement = findWallPlacement(wallItems, result.layout, wallBoardZBase);
     return {
         id,
         params,
@@ -358,7 +362,7 @@ function makeWallItemFromState() {
 function updateWallModeChrome() {
     els.wallModeBtn.setAttribute('aria-pressed', String(wallMode));
     els.vpModeText.textContent = wallMode ? `上墙模拟 · ${wallItems.length} 件` : '实时预览';
-    els.vpHint.textContent = wallMode ? '拖拽物品移动 · 空白处拖动旋转 · 滚轮缩放' : '拖拽旋转 · 滚轮缩放';
+    els.vpHint.textContent = wallMode ? '拖动物品吸附孔位 · 空白处旋转 · 滚轮缩放' : '拖拽旋转 · 滚轮缩放';
 }
 
 function scrollToWallCard() {
@@ -374,17 +378,16 @@ function updateWallSelectionMeta() {
         els.wallSelection.hidden = true;
         return;
     }
-    const ext = itemExtents(item.result.layout);
-    const left = item.x - ext.halfWidth;
+    const left = item.x - item.params.width / 2;
     els.wallSelection.hidden = false;
-    els.wallSelection.innerHTML = `距板左 <b>${fmt(left - BOARD.xMin, 0)}</b> mm · 托板离板底 <b>${fmt(item.z - BOARD.zMin, 0)}</b> mm`;
+    els.wallSelection.innerHTML = `挂钩已对孔 · 物品左缘距板左 <b>${fmt(left - BOARD.xMin, 0)}</b> mm · 托板离板底 <b>${fmt(item.z - BOARD.zMin, 0)}</b> mm`;
 }
 
 function renderWallPanel() {
     const has = wallItems.length > 0;
     els.wallHelp.textContent = has
-        ? '点选物品可修改参数；拖动物品可自由移动；对齐以选中物品为基准。'
-        : '把当前物品加入墙面，可加入多个并自由拖拽，模拟洞洞板整体布局。';
+        ? '点选物品可修改参数；拖动自动吸附到挂钩孔位；左对齐/水平对齐同样吸附孔位。'
+        : '把当前物品加入墙面，可加入多个并吸附孔位摆放，模拟洞洞板整体布局。';
     els.addWallBtn.textContent = has ? '＋ 添加物品（复制当前参数）' : '＋ 添加当前物品到墙面';
     els.wallList.hidden = !has;
     els.wallAlignRow.hidden = !has;
@@ -479,7 +482,7 @@ function addCurrentItemToWall() {
     renderWallPanel();
     els.wallList.scrollTop = els.wallList.scrollHeight;
     scrollToWallCard();
-    showToast(wallItems.length === 1 ? '已把当前物品放上墙，可直接拖拽移动' : `已添加物品 ${wallItems.length}，拖拽可移动`);
+    showToast(wallItems.length === 1 ? '已把当前物品放上墙，拖动会自动吸附孔位' : `已添加物品 ${wallItems.length}，拖动会自动吸附孔位`);
 }
 
 function exitWallMode() {
@@ -502,6 +505,8 @@ function removeWallItem(id) {
     preview.removeWallItem(id);
     if (wallItems.length === 0) {
         selectedWallId = null;
+        wallBoardZBase = null;
+        preview.setWallBoardZBase(null);
         if (wallMode) exitWallMode();
         else {
             updateWallModeChrome();
@@ -527,7 +532,9 @@ function removeWallItem(id) {
 function clearWall() {
     wallItems = [];
     selectedWallId = null;
+    wallBoardZBase = null;
     preview.clearWallItems();
+    preview.setWallBoardZBase(null);
     if (wallMode) {
         wallMode = false;
         preview.setWallMode(false);
@@ -545,7 +552,7 @@ function alignWall(mode) {
         return;
     }
     const anchorId = findWallItem(selectedWallId) ? selectedWallId : wallItems[0].id;
-    const updates = alignWallItems(wallItems, mode, anchorId);
+    const updates = alignWallItems(wallItems, mode, anchorId, wallBoardZBase);
     for (const update of updates) {
         const item = findWallItem(update.id);
         if (!item) continue;
@@ -554,7 +561,7 @@ function alignWall(mode) {
         preview.moveWallItem(item.id, item.x, item.z);
     }
     renderWallPanel();
-    showToast(mode === 'left' ? '已左对齐（以选中物品为基准）' : '已水平对齐：托板同高（以选中物品为基准）');
+    showToast(mode === 'left' ? '已左对齐并吸附孔位（孔位限制下取最近）' : '已水平对齐并吸附孔位（托板同高）');
 }
 
 function toggleWallMode() {
@@ -583,10 +590,14 @@ function rebuild({ fit = false } = {}) {
         const item = findWallItem(selectedWallId);
         item.params = { ...state };
         item.result = result;
-        let pos = clampWallPosition(result.layout, item.x, item.z);
+        if (wallBoardZBase === null) {
+            wallBoardZBase = result.boardLattice.zBase;
+            preview.setWallBoardZBase(wallBoardZBase);
+        }
+        let pos = snapWallMount(result.layout, item.x, item.z, wallBoardZBase);
         const others = wallItems.filter((it) => it.id !== item.id);
         if (wallItemOverlaps(others, result.layout, pos.x, pos.z, 8)) {
-            pos = findWallPlacement(others, result.layout);
+            pos = findWallPlacement(others, result.layout, wallBoardZBase);
         }
         item.x = pos.x;
         item.z = pos.z;

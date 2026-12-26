@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { BOARD, WALL_COLORS, clampWallPosition } from './wall.js';
+import { BOARD, WALL_COLORS, snapWallMount } from './wall.js';
 
 const CANVAS_PX_PER_MM = 2;
 
@@ -446,6 +446,11 @@ export function createPreview(container) {
         applyWallSelection();
     }
 
+    function setWallBoardZBase(zBase) {
+        wallBoardZBase = zBase ?? null;
+        if (wallMode && wallBoardZBase !== null && lastZBase !== wallBoardZBase) drawBoard(wallBoardZBase);
+    }
+
     function setWallMode(enabled) {
         wallMode = Boolean(enabled);
         wallRoot.visible = wallMode;
@@ -535,13 +540,14 @@ export function createPreview(container) {
             if (!raycaster.ray.intersectPlane(dragPlane, dragPoint)) return;
             const entry = wallEntries.get(dragState.id);
             if (!entry) return;
-            const clamped = clampWallPosition(
+            const snapped = snapWallMount(
                 entry.layout,
                 dragPoint.x - dragState.offsetX,
                 dragPoint.y - dragState.offsetZ,
+                wallBoardZBase ?? entry.zBase,
             );
-            entry.group.position.set(clamped.x, clamped.z, 0);
-            wallHandlers.onMove?.(dragState.id, clamped.x, clamped.z);
+            entry.group.position.set(snapped.x, snapped.z, 0);
+            wallHandlers.onMove?.(dragState.id, snapped.x, snapped.z);
             return;
         }
         if (wallMode && event.buttons === 0) {
@@ -642,6 +648,7 @@ export function createPreview(container) {
         setBoardTransparent,
         setModelTransparent,
         setWallMode,
+        setWallBoardZBase,
         upsertWallItem,
         removeWallItem,
         clearWallItems,
