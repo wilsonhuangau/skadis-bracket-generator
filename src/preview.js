@@ -62,35 +62,63 @@ export function createPreview(container) {
     scene.add(rim);
 
     // --- Pegboard ---
+    // Two alpha-cut planes 5 mm apart: slots are real see-through holes from both sides,
+    // so the board works when viewed from the back as well as from the front.
     const boardCanvas = document.createElement('canvas');
     boardCanvas.width = Math.round(BOARD.width * CANVAS_PX_PER_MM);
     boardCanvas.height = Math.round(BOARD.height * CANVAS_PX_PER_MM);
+    const alphaCanvas = document.createElement('canvas');
+    alphaCanvas.width = boardCanvas.width;
+    alphaCanvas.height = boardCanvas.height;
     const boardTexture = new THREE.CanvasTexture(boardCanvas);
     boardTexture.colorSpace = THREE.SRGBColorSpace;
     boardTexture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-    // Plane is rotated 180° around Y to face the camera; flip U so the texture aligns with world x.
-    boardTexture.center.set(0.5, 0.5);
-    boardTexture.repeat.x = -1;
+    const alphaTexture = new THREE.CanvasTexture(alphaCanvas);
+    alphaTexture.anisotropy = boardTexture.anisotropy;
+    // Planes are rotated 180° around Y to face the front camera; flip U so textures align with world x.
+    for (const texture of [boardTexture, alphaTexture]) {
+        texture.center.set(0.5, 0.5);
+        texture.repeat.x = -1;
+    }
 
     const boardCenterZ = (BOARD.zMin + BOARD.zMax) / 2;
     const boardMat = new THREE.MeshStandardMaterial({
         map: boardTexture,
+        alphaMap: alphaTexture,
+        alphaTest: 0.5,
+        side: THREE.DoubleSide,
         roughness: 0.84,
         metalness: 0.0,
         color: 0xffffff,
     });
-    const boardPlane = new THREE.Mesh(new THREE.PlaneGeometry(BOARD.width, BOARD.height), boardMat);
-    boardPlane.rotation.y = Math.PI;
-    boardPlane.position.set(0, boardCenterZ, -0.02);
-    boardPlane.receiveShadow = true;
-    scene.add(boardPlane);
+    const boardGeo = new THREE.PlaneGeometry(BOARD.width, BOARD.height);
+    const boardFront = new THREE.Mesh(boardGeo, boardMat);
+    boardFront.rotation.y = Math.PI;
+    boardFront.position.set(0, boardCenterZ, -0.02);
+    boardFront.receiveShadow = true;
+    scene.add(boardFront);
 
-    const boardSideMat = new THREE.MeshStandardMaterial({ color: 0xd8bf8f, roughness: 0.9 });
-    const boardBack = new THREE.Mesh(new THREE.BoxGeometry(BOARD.width, BOARD.height, 5), boardSideMat);
-    // Start the backing slab 0.5 mm behind the textured front plane to avoid z-fighting.
-    boardBack.position.set(0, boardCenterZ, 3.0);
+    const boardBack = new THREE.Mesh(boardGeo, boardMat);
+    boardBack.rotation.y = Math.PI;
+    boardBack.position.set(0, boardCenterZ, BOARD.thickness);
     boardBack.receiveShadow = true;
     scene.add(boardBack);
+
+    // Thin perimeter rim so the 5 mm board thickness reads at the edges.
+    const edgeMat = new THREE.MeshStandardMaterial({ color: 0xd8bf8f, roughness: 0.9 });
+    const edgeDepth = BOARD.thickness + 0.02;
+    const edgeZ = (BOARD.thickness - 0.02) / 2;
+    const edgeT = 0.6;
+    for (const x of [BOARD.xMin, BOARD.xMax]) {
+        const strip = new THREE.Mesh(new THREE.BoxGeometry(edgeT, BOARD.height, edgeDepth), edgeMat);
+        strip.position.set(x, boardCenterZ, edgeZ);
+        scene.add(strip);
+    }
+    for (const z of [BOARD.zMin, BOARD.zMax]) {
+        const strip = new THREE.Mesh(new THREE.BoxGeometry(BOARD.width, edgeT, edgeDepth), edgeMat);
+        strip.position.set(0, z, edgeZ);
+        scene.add(strip);
+    }
 
     // --- Bracket group ---
     const bracketGroup = new THREE.Group();
@@ -129,13 +157,20 @@ export function createPreview(container) {
     controls.addEventListener('start', () => { userHasOrbited = true; });
 
     function applyTransparency() {
-        // Board: hide the opaque backing slab and let the textured front plane show the hooks behind it.
+        // Board wood becomes translucent from both sides; alpha-cut slots stay open.
         boardMat.transparent = boardTransparent;
-        boardMat.opacity = boardTransparent ? 0.34 : 1;
+        boardMat.opacity = boardTransparent ? 0.3 : 1;
+        // In Three.js alphaTest compares against opacity * alphaMap; lower it in translucent mode
+        // so 0.3-opacity wood passes while alphaMap=0 slots are still cut out.
+        boardMat.alphaTest = boardTransparent ? 0.02 : 0.5;
         boardMat.depthWrite = !boardTransparent;
         boardMat.needsUpdate = true;
-        boardPlane.receiveShadow = !boardTransparent;
-        boardBack.visible = !boardTransparent;
+        boardFront.receiveShadow = !boardTransparent;
+        boardBack.receiveShadow = !boardTransparent;
+        edgeMat.transparent = boardTransparent;
+        edgeMat.opacity = boardTransparent ? 0.3 : 1;
+        edgeMat.depthWrite = !boardTransparent;
+        edgeMat.needsUpdate = true;
         // Model: all bracket meshes share one material.
         bracketMaterial.transparent = modelTransparent;
         bracketMaterial.opacity = modelTransparent ? 0.32 : 1;
@@ -146,6 +181,7 @@ export function createPreview(container) {
 
     function drawBoard(zBase) {
         const ctx = boardCanvas.getContext('2d');
+        const actx = alphaCanvas.getContext('2d');
         const W = boardCanvas.width;
         const H = boardCanvas.height;
         const px = (x) => ((x - BOARD.xMin) / (BOARD.xMax - BOARD.xMin)) * W;
@@ -158,6 +194,9 @@ export function createPreview(container) {
         bg.addColorStop(1, '#e2c794');
         ctx.fillStyle = bg;
         ctx.fillRect(0, 0, W, H);
+        // alphaMap: white = solid wood, black = through-slot
+        actx.fillStyle = '#ffffff';
+        actx.fillRect(0, 0, W, H);
 
         // deterministic soft wood grain
         let seed = 20260311;
@@ -199,29 +238,25 @@ export function createPreview(container) {
                 const z = zBase + offset + 40 * j;
                 const cx = px(x);
                 const cy = py(z);
-                // soft lit rim above each opening
-                ctx.fillStyle = 'rgba(255,248,231,0.4)';
+                // soft lit rim around each opening; the interior is cut out by the alphaMap
+                ctx.strokeStyle = 'rgba(92,68,42,0.5)';
+                ctx.lineWidth = 1.5;
                 ctx.beginPath();
-                ctx.roundRect(cx - slotW / 2, cy - slotH / 2 - 1.2, slotW, slotH, r + 0.6);
-                ctx.fill();
-                // hole
-                const holeGrad = ctx.createLinearGradient(0, cy - slotH / 2, 0, cy + slotH / 2);
-                holeGrad.addColorStop(0, '#5d4b37');
-                holeGrad.addColorStop(0.55, '#6b5740');
-                holeGrad.addColorStop(1, '#7b654a');
-                ctx.fillStyle = holeGrad;
-                ctx.beginPath();
-                ctx.roundRect(cx - slotW / 2, cy - slotH / 2, slotW, slotH, r);
-                ctx.fill();
-                // inner shadow line on top-left
-                ctx.strokeStyle = 'rgba(43,31,20,0.35)';
+                ctx.roundRect(cx - slotW / 2 - 0.6, cy - slotH / 2 - 0.6, slotW + 1.2, slotH + 1.2, r + 0.6);
+                ctx.stroke();
+                ctx.strokeStyle = 'rgba(255,248,231,0.55)';
                 ctx.lineWidth = 1;
                 ctx.beginPath();
-                ctx.roundRect(cx - slotW / 2 + 0.5, cy - slotH / 2 + 0.5, slotW - 1, slotH - 1, r - 0.5);
+                ctx.roundRect(cx - slotW / 2 + 0.4, cy - slotH / 2 + 0.4, slotW - 0.8, slotH - 0.8, Math.max(0.5, r - 0.4));
                 ctx.stroke();
+                actx.fillStyle = '#000000';
+                actx.beginPath();
+                actx.roundRect(cx - slotW / 2, cy - slotH / 2, slotW, slotH, r);
+                actx.fill();
             }
         }
         boardTexture.needsUpdate = true;
+        alphaTexture.needsUpdate = true;
         lastZBase = zBase;
     }
 
