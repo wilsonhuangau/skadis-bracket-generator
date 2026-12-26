@@ -1,0 +1,109 @@
+# 洞洞板支架生成器 · IKEA SKÅDIS STL
+
+浏览器里的参数化 3D 打印文件生成器：输入物品的**宽度**（沿洞洞板左右）和**深度**（垂直板面向外），选择支撑方式，实时预览并下载可直接切片的 STL。
+
+**在线使用：** https://wilsonhuangau.github.io/skadis-bracket-generator/ · **源码：** https://github.com/wilsonhuangau/skadis-bracket-generator
+
+纯前端，本地生成：几何由 [Manifold-3D](https://github.com/elalish/manifold)（WASM）做布尔运算，预览用 [Three.js](https://threejs.org/)，文件不上传。
+
+## 三种支撑类型
+
+| 类型 | 结构 | 适合 |
+| --- | --- | --- |
+| **极简挂钩** | 左右各一片窄挂钩托臂（默认 20 mm 宽），带外侧加强挡边 + 前挡边 | 最省料、打印最快；小路由器、小盒子 |
+| **简约双板** | 左右各一块较宽的平面托板（默认 32 mm 宽），中间留空 | 支撑面积和用料均衡；路由器、光猫 |
+| **全支撑托架** | 一整块完整平面托板，左右侧挡边 + 前挡边 | 最稳固；长期摆放、较重或较宽的设备 |
+
+每个支架使用同一条孔位上的**两个挂钩**（竖向 40 mm 间距）防转动、防点头；挂钩卡舌宽 4.6 mm，穿过 5×15 mm 竖槽后在板后下落 6 mm 锁住。
+
+## 运行
+
+需要 Node.js 20.19+ 或 22.12+（Vite 8 要求）。
+
+```bash
+npm install
+npm run dev        # 开发预览，默认 http://localhost:5173
+npm run build      # 产出 docs/ 静态站点（相对路径，可直接静态托管 / GitHub Pages）
+npm run preview    # 预览 docs/
+npm run verify     # 几何与 STL 自检（Node，无需浏览器）
+```
+
+GitHub Pages 直接使用 `main` 分支的 `/docs` 目录；更新代码后运行 `npm run build` 并把 `docs/` 一并提交即可。
+
+`npm run verify` 会用 Node 直接加载 WASM 内核，生成 3 种类型 × 5 组尺寸，检查体积、水密网格、孔位晶格对齐、打印方向、支撑柱间隙以及二进制 STL 结构。当前为 **7750 项检查全部通过**。
+
+## 参数
+
+- **宽度**：物品沿洞洞板左右方向的尺寸，40–320 mm。
+- **深度**：物品从板面向外伸出的尺寸，40–240 mm。
+- 常见预设：路由器 160×130、光猫 210×140、小盒子 100×90。
+- **高级参数**（默认即可）：
+  - 单侧支撑宽度：极简默认 20 mm，简约默认 32 mm；物品太窄时会自动收窄并给出提示，避免左右两件相碰。
+  - 托板厚度：默认 5 mm（3–10）。
+  - 前挡边高度：默认 8 mm（0 = 不要前挡边）。
+  - 挂钩单边间隙：默认 0.2 mm（卡舌宽 = 5 − 2×间隙 = 4.6 mm）。
+  - 洞洞板厚度：默认 5 mm（3–9），挂钩颈长与板后间隙随之调整。
+  - 外侧加强挡边 / 左右侧挡边：默认开。后高（22 mm）前低（与前挡边同高），兼作侧向限位和加强筋；全支撑关闭后得到纯平托板。
+  - 内置可掰断支撑：默认开（见下）。
+
+## 打印说明
+
+- STL 已经按**直立方向**摆好：托板/背板底面在 z = 0，无需再旋转。
+- 推荐：**0.2 mm 层高、4 圈外墙、25% 填充，PETG / PLA+**。
+- 开启内置支撑时，每个挂钩后侧都带一根**可掰断支撑柱**，顶部与挂钩下沿留 0.2 mm（一层）间隙，打印完直接掰掉。支撑柱是同一 STL 里的独立壳体，切片器保持原位即可；**不要**再额外开支撑（否则会填进间隙里）。若使用非 0.2 mm 层高，建议关闭内置支撑、改用切片器支撑。
+- 关闭内置支撑后，STL 只含零件本体；请在切片软件里给挂钩后侧（悬空的卡舌/倒钩）加支撑。
+- 全支撑默认宽度 = 物品宽度 + 2×0.5 侧隙 + 2×3 侧挡边；打印件宽超过约 250 mm 或前后尺寸超过约 250 mm 时会提示确认热床尺寸（常见 256×256 mm）。
+- 极简/简约默认导出**两件排版 STL**（左右支架同床一次打印），也可分别下载左/右支架。
+
+## 几何与尺寸依据
+
+宜家没有公开 SKÅDIS 的槽位工程图，以下采用社区多方独立实测的常用数值：
+
+- 竖槽 5 × 15 mm 圆头长槽（stadium），板厚约 5 mm（喷漆 MDF）。
+- 孔位晶格：x = 20·i，z = 20·k + 相位，满足 i、k 同奇偶；即同一行/列孔距 40 mm，相邻列水平错开 20 mm、竖向下沉 20 mm。
+- 挂钩卡舌高 5 mm、宽 4.6 mm（每边 0.2 mm 间隙）；板后间隙 0.3 mm；倒钩厚 3 mm、向下延伸 6 mm。安装时上提约 6 mm 推入、落下锁住。
+- 两个挂钩竖向中心在托板上方 8 mm 与 48 mm（槽中心 13 mm 与 53 mm），间距 40 mm。
+
+本工具的坐标约定（见 `src/geometry/bracket.js`）：
+
+- `x` = 沿板向右，`y` = 垂直板面向外（板前表面 y = 0），`z` = 向上，托板上表面 z = 0。
+- 背板贴板面 y ∈ [0, 5]，挂钩向后延伸（y < 0），板后倒钩位于 y ≈ −5.3 至 −8.3。
+- 所有零件按直立打印姿态直接生成：托板/背板底部在 z = −plateThickness（导出时平移到打印床 z = 0），与安装姿态一致。
+
+## 目录结构
+
+```
+index.html                 页面结构
+src/main.js                状态、交互、摘要、STL 下载
+src/preview.js             Three.js 场景、洞洞板纹理、物品示意与相机
+src/styles.css             界面样式（桌面 / 移动端）
+src/geometry/kernel.js     Manifold WASM 加载、对象回收、网格工具
+src/geometry/bracket.js    参数归一化、布局计算、三种支架几何
+src/geometry/stl.js        二进制 STL 导出、两件排版
+scripts/verify.mjs         Node 几何/STL 自检
+public/favicon.svg         图标
+docs/                      构建产物（GitHub Pages 静态站点）
+```
+
+## 已知限制
+
+- 仅支持 SKÅDIS 规格（槽宽固定 5 mm）；其他洞洞板需改 `src/geometry/bracket.js` 中的常量。
+- 挂钩列必须落在晶格上：单侧支架会自动把挂钩列吸附到最近的 20 mm 栅格，支架外沿仍与物品边缘对齐；全支撑按宽度选择 2–4 列同相位挂钩。
+- 没有输入物品高度（结构不需要）；预览里的半透明物品高度按深度自动估算。
+- 全支撑为单件整体，超热床时不自动分件；会给出提示。
+- 承重参考：0.2 mm 层高、4 圈墙的 PETG/PLA+ 挂钩用于路由器、光猫、小音箱等几公斤以内物品没问题；更重或长期高温环境请增加墙数/填充或改用 PETG/ASA，并先做小样试装。
+
+## 参考与致谢
+
+调研时参考了以下公开资料与开源项目（几何代码为本项目原创实现；部分思路与 API 用法参考社区项目）：
+
+- [apprentice3d/skadis-generator](https://github.com/apprentice3d/skadis-generator)（MIT）— SKÅDIS 槽位规格、挂钩打印姿态、可掰断支撑柱与 Manifold 用法参考。
+- [IKEA Skadis 5×15 mm Slot Clearances & Side-Flat Strong Pegboard Hook STL Geometry in TypeScript](https://dev.to/almighty3d/ikea-skadis-5x15-mm-slot-clearances-side-flat-strong-pegboard-hook-stl-geometry-in-typescript-5804) — 4.6 mm 卡舌宽度、40/20 mm 错位孔距、5 mm 板厚。
+- [Skadis T-Nuts Mounting System（Printables 228663）](https://www.printables.com/model/228663-skadis-t-nuts-mounting-system-for-ikea-skadis-pegb) / [Skadis T-Clip System（Printables 256896）](https://www.printables.com/model/256896-skadis-t-clip-system) — 社区实测槽位与板厚差异。
+- [Skadis router attachment bracket（Printables 1569363）](https://www.printables.com/model/1569363-skadis-router-attachment-bracket-shortened-and-screwless) / [Benny-Gil/the-101-router-skadis-mount](https://github.com/Benny-Gil/the-101-router-skadis-mount) — 路由器挂架参考。
+- [StefanRiese/skadis-generator](https://github.com/StefanRiese/skadis-generator)、[soloh4cker/skadis_shelf_studio_3D](https://github.com/soloh4cker/skadis_shelf_studio_3D) — 浏览器端 SKÅDIS 参数化工具参考。
+- [colin2014/skadis-cut-studio](https://github.com/colin2014/skadis-cut-studio) — 板尺寸与槽位预设参考。
+
+## 许可
+
+MIT（见 [LICENSE](LICENSE)）。

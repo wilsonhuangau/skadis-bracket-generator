@@ -1,0 +1,20 @@
+{
+  "name": "skadis-bracket-generator",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Web generator for custom 3D-printable IKEA SKÅDIS pegboard brackets and shelves",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "vite build",
+    "preview": "vite preview --host",
+    "verify": "node scripts/verify.mjs"
+  },
+  "dependencies": {
+    "manifold-3d": "4.0.0",
+    "three": "0.188.0"
+  },
+  "devDependencies": {
+    "vite": "8.4.6"
+  }
+}

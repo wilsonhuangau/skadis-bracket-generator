@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f4f1ec" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <title>洞洞板支架生成器 · IKEA SKÅDIS STL</title>
+    <meta name="description" content="输入物品宽度和深度，为 IKEA SKÅDIS 宜家洞洞板生成极简挂钩、简约双板或全支撑托架的 3D 打印 STL 文件。" />
+    <script type="module" crossorigin src="./assets/index-Cd0xoOlX.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-DjErCCuj.css">
+  </head>
+  <body>
+    <div id="app">
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 40 40" fill="none">
+              <rect x="2" y="2" width="36" height="36" rx="10" fill="#0058a3"/>
+              <rect x="11" y="8" width="3.2" height="8" rx="1.6" fill="#ffda1a"/>
+              <rect x="18.4" y="15" width="3.2" height="8" rx="1.6" fill="#ffda1a"/>
+              <rect x="25.8" y="8" width="3.2" height="8" rx="1.6" fill="#ffda1a"/>
+              <rect x="11" y="24" width="3.2" height="8" rx="1.6" fill="#ffda1a"/>
+              <rect x="18.4" y="17" width="3.2" height="8" rx="1.6" fill="#ffda1a" opacity="0"/>
+              <rect x="25.8" y="24" width="3.2" height="8" rx="1.6" fill="#ffda1a"/>
+            </svg>
+          </div>
+          <div>
+            <h1>洞洞板支架生成器</h1>
+            <p>IKEA SKÅDIS · 输入物品尺寸，下载可打印 STL</p>
+          </div>
+        </div>
+        <div class="top-meta" aria-label="特点">
+          <span class="meta-pill">本地生成</span>
+          <span class="meta-pill">无需上传</span>
+          <a class="meta-link" href="https://github.com/wilsonhuangau/skadis-bracket-generator" target="_blank" rel="noopener noreferrer" aria-label="在 GitHub 查看源码">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.2a6.8 6.8 0 0 0-2.15 13.25c.34.06.47-.15.47-.33v-1.16c-1.9.41-2.3-.92-2.3-.92-.31-.79-.76-1-.76-1-.62-.43.05-.42.05-.42.69.05 1.05.71 1.05.71.61 1.04 1.6.74 1.99.57.06-.44.24-.74.43-.91-1.52-.17-3.12-.76-3.12-3.38 0-.75.27-1.36.71-1.84-.07-.17-.31-.87.07-1.81 0 0 .58-.19 1.9.7a6.55 6.55 0 0 1 3.46 0c1.32-.89 1.9-.7 1.9-.7.38.94.14 1.64.07 1.81.44.48.71 1.09.71 1.84 0 2.63-1.6 3.21-3.13 3.38.25.21.47.63.47 1.28v1.9c0 .18.12.4.47.33A6.8 6.8 0 0 0 8 1.2Z" fill="currentColor"/></svg>
+            GitHub
+          </a>
+        </div>
+      </header>
+
+      <main class="app">
+        <aside class="panel" aria-label="参数设置">
+          <div class="panel-scroll">
+            <section class="card">
+              <div class="card-head">
+                <span class="step">01</span>
+                <h2>物品尺寸</h2>
+                <span class="head-hint">按物品底面填写</span>
+              </div>
+              <div class="dims">
+                <label class="field" for="width">
+                  <span class="field-label">宽度 <em>沿洞洞板左右</em></span>
+                  <span class="input-wrap">
+                    <input id="width" type="number" inputmode="decimal" min="40" max="320" step="1" value="160" />
+                    <span class="unit">mm</span>
+                  </span>
+                </label>
+                <label class="field" for="depth">
+                  <span class="field-label">深度 <em>垂直板面向外</em></span>
+                  <span class="input-wrap">
+                    <input id="depth" type="number" inputmode="decimal" min="40" max="240" step="1" value="130" />
+                    <span class="unit">mm</span>
+                  </span>
+                </label>
+              </div>
+              <div class="presets" aria-label="常见物品预设">
+                <span class="presets-label">快速填入</span>
+                <div class="preset-list">
+                  <button type="button" class="preset" data-width="160" data-depth="130">路由器 160×130</button>
+                  <button type="button" class="preset" data-width="210" data-depth="140">光猫 210×140</button>
+                  <button type="button" class="preset" data-width="100" data-depth="90">小盒子 100×90</button>
+                </div>
+              </div>
+            </section>
+
+            <section class="card">
+              <div class="card-head">
+                <span class="step">02</span>
+                <h2>支撑类型</h2>
+                <span class="head-hint">三种结构</span>
+              </div>
+              <div class="type-list" id="typeList" role="radiogroup" aria-label="支撑类型"></div>
+            </section>
+
+            <section class="card card-quiet">
+              <details class="advanced" id="advanced">
+                <summary>
+                  <span class="adv-title">高级参数</span>
+                  <small>通常保持默认即可</small>
+                  <svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 6 8 10.5 12.5 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </summary>
+                <div class="adv-grid">
+                  <label class="field field-small" for="armWidth" id="armWidthField">
+                    <span class="field-label" id="armWidthLabel">挂钩托臂宽</span>
+                    <span class="input-wrap">
+                      <input id="armWidth" type="number" inputmode="decimal" step="1" />
+                      <span class="unit">mm</span>
+                    </span>
+                  </label>
+                  <label class="field field-small" for="plateThickness">
+                    <span class="field-label">托板厚度</span>
+                    <span class="input-wrap">
+                      <input id="plateThickness" type="number" inputmode="decimal" min="3" max="10" step="0.5" />
+                      <span class="unit">mm</span>
+                    </span>
+                  </label>
+                  <label class="field field-small" for="lipHeight">
+                    <span class="field-label">前挡边高度</span>
+                    <span class="input-wrap">
+                      <input id="lipHeight" type="number" inputmode="decimal" min="0" max="30" step="1" />
+                      <span class="unit">mm</span>
+                    </span>
+                  </label>
+                  <label class="field field-small" for="slotTolerance">
+                    <span class="field-label">挂钩单边间隙</span>
+                    <span class="input-wrap">
+                      <input id="slotTolerance" type="number" inputmode="decimal" min="0.05" max="0.6" step="0.05" />
+                      <span class="unit">mm</span>
+                    </span>
+                  </label>
+                  <label class="field field-small" for="boardThickness">
+                    <span class="field-label">洞洞板厚度</span>
+                    <span class="input-wrap">
+                      <input id="boardThickness" type="number" inputmode="decimal" min="3" max="9" step="0.1" />
+                      <span class="unit">mm</span>
+                    </span>
+                  </label>
+                  <div class="adv-note">
+                    <span>尺寸依据社区实测的 SKÅDIS 规格，槽宽固定为 5 mm。</span>
+                  </div>
+                  <label class="toggle">
+                    <input id="sideWalls" type="checkbox" checked />
+                    <span class="toggle-ui" aria-hidden="true"></span>
+                    <span class="toggle-text">
+                      <strong id="sideWallsLabel">外侧加强挡边</strong>
+                      <small>后高前低，兼作侧向限位与加强筋</small>
+                    </span>
+                  </label>
+                  <label class="toggle">
+                    <input id="supports" type="checkbox" checked />
+                    <span class="toggle-ui" aria-hidden="true"></span>
+                    <span class="toggle-text">
+                      <strong>内置可掰断支撑</strong>
+                      <small>打印时托住挂钩后侧，打完沿 0.2 mm 间隙掰掉</small>
+                    </span>
+                  </label>
+                </div>
+              </details>
+            </section>
+
+            <section class="summary" id="summary" aria-live="polite"></section>
+
+            <p class="fineprint">
+              尺寸参考：SKÅDIS 竖槽约 5×15 mm，孔距 40 mm、隔列错位 20 mm，板厚约 5 mm（社区实测，非宜家官方图纸）。打印前请先用废料试装一个挂钩确认松紧。
+            </p>
+          </div>
+
+          <div class="download-bar" id="downloadBar"></div>
+        </aside>
+
+        <section class="viewport-wrap" aria-label="3D 预览">
+          <div id="viewport"></div>
+          <div class="vp-top-left">
+            <span class="live-dot" aria-hidden="true"></span>
+            <span>实时预览</span>
+            <span class="vp-sep">/</span>
+            <span id="vpTypeLabel">极简挂钩</span>
+          </div>
+          <div class="vp-top-right">
+            <button type="button" class="vp-btn" id="autoRotateBtn" title="自动旋转" aria-pressed="false">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M15.4 7.1A6.2 6.2 0 1 0 16 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M16.2 3.8v3.7h-3.7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span>自动旋转</span>
+            </button>
+            <button type="button" class="vp-btn" id="resetViewBtn" title="重置视角">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4.2 6.2h9.4M10.4 3.2l3 3-3 3M15.8 13.8H6.4M9.6 16.8l-3-3 3-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span>重置视角</span>
+            </button>
+          </div>
+          <div class="vp-legend">
+            <span><i class="swatch swatch-board"></i>洞洞板</span>
+            <span><i class="swatch swatch-bracket"></i>打印支架</span>
+            <span><i class="swatch swatch-item"></i>物品示意</span>
+          </div>
+          <div class="vp-chip" id="vpChip">160 × 130 mm</div>
+          <div class="vp-hint">拖拽旋转 · 滚轮缩放</div>
+          <div class="loading" id="loading">
+            <div class="spinner" aria-hidden="true"></div>
+            <p>正在加载几何内核…</p>
+          </div>
+        </section>
+      </main>
+    </div>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </body>
+</html>
