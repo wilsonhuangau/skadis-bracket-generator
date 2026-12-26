@@ -10,6 +10,9 @@ import {
 import {
     exportPartMesh, exportTwoUpMesh, meshToBinarySTL,
 } from '../src/geometry/stl.js';
+import {
+    BOARD, alignWallItems, clampWallPosition, findWallPlacement, itemExtents, wallItemOverlaps,
+} from '../src/wall.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const wasmPath = path.resolve(here, '../node_modules/manifold-3d/manifold.wasm');
@@ -160,6 +163,67 @@ ok(gussetMin.layout.constants.itemBackY === gussetMin.layout.constants.tb, 'hook
 ok(Math.abs(gussetMin.layout.constants.footprintDepth - gussetPlates.layout.constants.footprintDepth) < 1e-9, 'hooks arm depth unchanged');
 ok(gussetMin.layout.stats.printOrientation === 'side', 'hooks exported lying on side');
 ok(gussetPlates.layout.constants.minimalTail === 0, 'plates has no T tail');
+
+// Item height option & wall simulation helpers
+const heightCase = buildBracket({ ...DEFAULT_PARAMS, type: 'hooks', itemHeight: 75 });
+const heightBase = buildBracket({ ...DEFAULT_PARAMS, type: 'hooks', itemHeight: 40 });
+ok(heightCase.layout.params.itemHeight === 75, 'itemHeight reaches layout params');
+ok(heightCase.parts.every((part, i) => part.mesh.volume === heightBase.parts[i].mesh.volume),
+    'itemHeight does not alter bracket geometry');
+
+const wallBase = buildBracket({ ...DEFAULT_PARAMS, type: 'hooks', itemHeight: 40 });
+const wallWide = buildBracket({ ...DEFAULT_PARAMS, width: 210, depth: 140, type: 'full', itemHeight: 30 });
+const wallBox = buildBracket({ ...DEFAULT_PARAMS, width: 100, depth: 90, type: 'plates', itemHeight: 60 });
+const wallItems = [
+    { id: 1, x: 0, z: 0, result: wallBase },
+];
+const p2 = findWallPlacement(wallItems, wallWide.layout);
+wallItems.push({ id: 2, x: p2.x, z: p2.z, result: wallWide });
+const p3 = findWallPlacement(wallItems, wallBox.layout);
+wallItems.push({ id: 3, x: p3.x, z: p3.z, result: wallBox });
+const intersects = (a, b) => a.left < b.right && a.right > b.left && a.bottom < b.top && a.top > b.bottom;
+const rectOf = (it) => {
+    const e = itemExtents(it.result.layout);
+    return { left: it.x - e.halfWidth, right: it.x + e.halfWidth, bottom: it.z + e.bottom, top: it.z + e.top };
+};
+for (const it of wallItems) {
+    const r = rectOf(it);
+    ok(r.left >= BOARD.xMin - 1e-6 && r.right <= BOARD.xMax + 1e-6, `wall item ${it.id}: fits horizontal board bounds`);
+    ok(r.bottom >= BOARD.zMin - 1e-6 && r.top <= BOARD.zMax + 1e-6, `wall item ${it.id}: fits vertical board bounds`);
+}
+for (let i = 0; i < wallItems.length; i++) {
+    for (let j = i + 1; j < wallItems.length; j++) {
+        ok(!intersects(rectOf(wallItems[i]), rectOf(wallItems[j])), `wall items ${i + 1}&${j + 1}: auto placement does not overlap`);
+    }
+}
+ok(wallItemOverlaps(wallItems, wallWide.layout, wallItems[0].x, wallItems[0].z), 'wallItemOverlaps detects a collision');
+ok(!wallItemOverlaps(wallItems, wallWide.layout, 0, -150), 'wallItemOverlaps accepts a free spot');
+for (const res of [wallBase, wallWide, wallBox]) {
+    const r = clampWallPosition(res.layout, 9999, -9999);
+    const e = itemExtents(res.layout);
+    ok(r.x + e.halfWidth <= BOARD.xMax && r.x - e.halfWidth >= BOARD.xMin, 'clampWallPosition keeps item horizontally on board');
+    ok(r.z + e.top <= BOARD.zMax && r.z + e.bottom >= BOARD.zMin, 'clampWallPosition keeps item vertically on board');
+}
+const leftAligned = alignWallItems(wallItems, 'left', 2);
+ok(leftAligned.length === 3, 'align left returns all wall items');
+ok(leftAligned.every((u) => {
+    const it = wallItems.find((w) => w.id === u.id);
+    const e = itemExtents(it.result.layout);
+    const anchor = wallItems.find((w) => w.id === 2);
+    const ae = itemExtents(anchor.result.layout);
+    return Math.abs((u.x - e.halfWidth) - (anchor.x - ae.halfWidth)) < 1e-6;
+}), 'align left matches every left edge to anchor');
+ok(leftAligned.every((u) => {
+    const it = wallItems.find((w) => w.id === u.id);
+    return u.z === it.z;
+}), 'align left keeps vertical positions');
+const levelAligned = alignWallItems(wallItems, 'level', 1);
+ok(levelAligned.length === 3, 'align level returns all wall items');
+ok(levelAligned.every((u) => u.z === 0), 'align level shares anchor shelf height');
+ok(levelAligned.every((u) => {
+    const it = wallItems.find((w) => w.id === u.id);
+    return u.x === it.x;
+}), 'align level keeps horizontal positions');
 
 // Summary for humans
 console.log(`Geometry checks: ${checks - failures}/${checks} passed, ${failures} failed.`);

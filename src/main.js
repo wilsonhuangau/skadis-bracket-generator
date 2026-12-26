@@ -16,12 +16,22 @@ import {
     meshToBinarySTL,
 } from './geometry/stl.js';
 import { createPreview } from './preview.js';
+import {
+    BOARD,
+    WALL_COLORS,
+    alignWallItems,
+    clampWallPosition,
+    findWallPlacement,
+    itemExtents,
+    wallItemOverlaps,
+} from './wall.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 const fmt = (n, digits = 1) => String(Math.round(n * 10 ** digits) / 10 ** digits);
 
 const state = { ...DEFAULT_PARAMS };
+const itemDimsText = (p) => `${fmt(p.width, 1)} × ${fmt(p.depth, 1)} × ${fmt(p.itemHeight, 1)} mm`;
 let ready = false;
 let current = null;
 let rafId = 0;
@@ -44,9 +54,26 @@ const els = {
     armWidthLabel: $('armWidthLabel'),
     sideWallsLabel: $('sideWallsLabel'),
     sideWallsToggle: $('sideWallsToggle'),
+    wallModeBtn: $('wallModeBtn'),
+    wallCard: $('wallCard'),
+    vpModeText: $('vpModeText'),
+    vpHint: $('vpHint'),
+    wallHelp: $('wallHelp'),
+    wallList: $('wallList'),
+    addWallBtn: $('addWallBtn'),
+    wallAlignRow: $('wallAlignRow'),
+    alignLeftBtn: $('alignLeftBtn'),
+    alignLevelBtn: $('alignLevelBtn'),
+    wallSelection: $('wallSelection'),
+    clearWallBtn: $('clearWallBtn'),
 };
 
 const preview = createPreview($('viewport'));
+
+let wallMode = false;
+let wallItems = [];
+let selectedWallId = null;
+let nextWallId = 1;
 
 /* ------------------------------------------------------------------ */
 /*  Icons                                                              */
@@ -112,6 +139,7 @@ function syncInputsFromState({ preserveActive = true } = {}) {
     };
     set('width', fmt(state.width, 1));
     set('depth', fmt(state.depth, 1));
+    set('itemHeight', fmt(state.itemHeight, 1));
     set('plateThickness', fmt(state.plateThickness, 1));
     set('lipHeight', fmt(state.lipHeight, 1));
     set('slotTolerance', fmt(state.slotTolerance, 2));
@@ -205,7 +233,7 @@ function renderSummary(result) {
         ${warnings}
         <p class="tips"><strong>打印提示：</strong>${printTip}</p>
     `;
-    els.vpChip.textContent = `${fmt(p.width, 1)} × ${fmt(p.depth, 1)} mm`;
+    els.vpChip.textContent = itemDimsText(p);
 }
 
 function downloadIcon() {
@@ -301,6 +329,248 @@ function handleDownload(mode) {
 }
 
 /* ------------------------------------------------------------------ */
+/*  Wall simulation                                                     */
+/* ------------------------------------------------------------------ */
+
+function findWallItem(id) {
+    return wallItems.find((item) => item.id === id) ?? null;
+}
+
+function wallColor(item) {
+    return WALL_COLORS[item.colorIndex % WALL_COLORS.length];
+}
+
+function makeWallItemFromState() {
+    const params = normalizeParams(state);
+    const result = buildBracket(params);
+    const id = nextWallId++;
+    const placement = findWallPlacement(wallItems, result.layout);
+    return {
+        id,
+        params,
+        result,
+        x: placement.x,
+        z: placement.z,
+        colorIndex: (id - 1) % WALL_COLORS.length,
+    };
+}
+
+function updateWallModeChrome() {
+    els.wallModeBtn.setAttribute('aria-pressed', String(wallMode));
+    els.vpModeText.textContent = wallMode ? `上墙模拟 · ${wallItems.length} 件` : '实时预览';
+    els.vpHint.textContent = wallMode ? '拖拽物品移动 · 空白处拖动旋转 · 滚轮缩放' : '拖拽旋转 · 滚轮缩放';
+}
+
+function scrollToWallCard() {
+    const scroller = els.wallCard.closest('.panel-scroll');
+    if (!scroller) return;
+    const top = els.wallCard.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 10;
+    scroller.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+}
+
+function updateWallSelectionMeta() {
+    const item = findWallItem(selectedWallId);
+    if (!item) {
+        els.wallSelection.hidden = true;
+        return;
+    }
+    const ext = itemExtents(item.result.layout);
+    const left = item.x - ext.halfWidth;
+    els.wallSelection.hidden = false;
+    els.wallSelection.innerHTML = `距板左 <b>${fmt(left - BOARD.xMin, 0)}</b> mm · 托板离板底 <b>${fmt(item.z - BOARD.zMin, 0)}</b> mm`;
+}
+
+function renderWallPanel() {
+    const has = wallItems.length > 0;
+    els.wallHelp.textContent = has
+        ? '点选物品可修改参数；拖动物品可自由移动；对齐以选中物品为基准。'
+        : '把当前物品加入墙面，可加入多个并自由拖拽，模拟洞洞板整体布局。';
+    els.addWallBtn.textContent = has ? '＋ 添加物品（复制当前参数）' : '＋ 添加当前物品到墙面';
+    els.wallList.hidden = !has;
+    els.wallAlignRow.hidden = !has;
+    els.alignLeftBtn.disabled = wallItems.length < 2;
+    els.alignLevelBtn.disabled = wallItems.length < 2;
+    els.clearWallBtn.hidden = !has;
+    if (has) {
+        const structure = wallItems.map((item) => item.id).join(',');
+        if (els.wallList.dataset.structure !== structure) {
+            els.wallList.innerHTML = wallItems.map((item, index) => `
+                <div class="wall-item" data-wall-row="${item.id}">
+                    <button type="button" class="wall-pick" data-wall-pick="${item.id}">
+                        <span class="wall-dot"></span>
+                        <span class="wall-item-body">
+                            <strong></strong>
+                            <small></small>
+                        </span>
+                    </button>
+                    <button type="button" class="wall-del" data-wall-del="${item.id}" title="移除">×</button>
+                </div>`).join('');
+            els.wallList.dataset.structure = structure;
+        }
+        wallItems.forEach((item, index) => {
+            const row = els.wallList.querySelector(`[data-wall-row="${item.id}"]`);
+            if (!row) return;
+            const p = item.params;
+            const type = TYPES.find((t) => t.id === p.type);
+            row.classList.toggle('is-selected', item.id === selectedWallId);
+            row.querySelector('.wall-dot').style.background = wallColor(item);
+            row.querySelector('.wall-item-body strong').innerHTML = `物品 ${index + 1}<span>${type?.name ?? ''}</span>`;
+            row.querySelector('.wall-item-body small').textContent = `${fmt(p.width, 0)} × ${fmt(p.depth, 0)} × ${fmt(p.itemHeight, 0)} mm`;
+            const del = row.querySelector('.wall-del');
+            del.setAttribute('aria-label', `移除物品 ${index + 1}`);
+            del.dataset.wallDel = String(item.id);
+        });
+    } else {
+        els.wallList.innerHTML = '';
+        els.wallList.dataset.structure = '';
+    }
+    updateWallSelectionMeta();
+    updateWallModeChrome();
+}
+
+function selectWallItem(id) {
+    const item = findWallItem(id);
+    if (!item) return;
+    selectedWallId = id;
+    Object.assign(state, item.params);
+    current = item.result;
+    syncInputsFromState({ preserveActive: false });
+    syncDynamicField();
+    preview.setWallSelection(id);
+    renderSummary(current);
+    renderDownloads(current);
+    renderWallPanel();
+}
+
+function pickWallItem(id) {
+    if (!findWallItem(id)) return;
+    if (!wallMode) {
+        wallMode = true;
+        preview.setWallMode(true);
+    }
+    selectWallItem(id);
+}
+
+function enterWallWithExisting() {
+    wallMode = true;
+    preview.setWallMode(true);
+    const id = findWallItem(selectedWallId) ? selectedWallId : wallItems[wallItems.length - 1].id;
+    selectWallItem(id);
+}
+
+function addCurrentItemToWall() {
+    if (!ready) return;
+    Object.assign(state, normalizeParams(state));
+    const item = makeWallItemFromState();
+    wallItems.push(item);
+    selectedWallId = item.id;
+    Object.assign(state, item.params);
+    current = item.result;
+    preview.upsertWallItem(item);
+    preview.setWallSelection(item.id);
+    if (!wallMode) {
+        wallMode = true;
+        preview.setWallMode(true);
+    }
+    syncInputsFromState({ preserveActive: false });
+    syncDynamicField();
+    renderSummary(current);
+    renderDownloads(current);
+    renderWallPanel();
+    els.wallList.scrollTop = els.wallList.scrollHeight;
+    scrollToWallCard();
+    showToast(wallItems.length === 1 ? '已把当前物品放上墙，可直接拖拽移动' : `已添加物品 ${wallItems.length}，拖拽可移动`);
+}
+
+function exitWallMode() {
+    if (!wallMode) return;
+    wallMode = false;
+    preview.setWallMode(false);
+    if (current) {
+        preview.update(current, { fit: true });
+        renderSummary(current);
+        renderDownloads(current);
+    }
+    updateWallModeChrome();
+    renderWallPanel();
+}
+
+function removeWallItem(id) {
+    const index = wallItems.findIndex((item) => item.id === id);
+    if (index < 0) return;
+    wallItems.splice(index, 1);
+    preview.removeWallItem(id);
+    if (wallItems.length === 0) {
+        selectedWallId = null;
+        if (wallMode) exitWallMode();
+        else {
+            updateWallModeChrome();
+            renderWallPanel();
+        }
+        return;
+    }
+    if (selectedWallId === id) {
+        const next = wallItems[Math.min(index, wallItems.length - 1)];
+        selectedWallId = next.id;
+        if (wallMode) {
+            selectWallItem(next.id);
+        } else {
+            preview.setWallSelection(next.id);
+            renderWallPanel();
+        }
+    } else {
+        preview.setWallSelection(selectedWallId);
+        renderWallPanel();
+    }
+}
+
+function clearWall() {
+    wallItems = [];
+    selectedWallId = null;
+    preview.clearWallItems();
+    if (wallMode) {
+        wallMode = false;
+        preview.setWallMode(false);
+        if (current) preview.update(current, { fit: true });
+    }
+    renderSummary(current);
+    renderDownloads(current);
+    renderWallPanel();
+    showToast('已清空墙面');
+}
+
+function alignWall(mode) {
+    if (wallItems.length < 2) {
+        showToast('至少需要 2 个物品才能对齐');
+        return;
+    }
+    const anchorId = findWallItem(selectedWallId) ? selectedWallId : wallItems[0].id;
+    const updates = alignWallItems(wallItems, mode, anchorId);
+    for (const update of updates) {
+        const item = findWallItem(update.id);
+        if (!item) continue;
+        item.x = update.x;
+        item.z = update.z;
+        preview.moveWallItem(item.id, item.x, item.z);
+    }
+    renderWallPanel();
+    showToast(mode === 'left' ? '已左对齐（以选中物品为基准）' : '已水平对齐：托板同高（以选中物品为基准）');
+}
+
+function toggleWallMode() {
+    if (!ready) return;
+    if (wallMode) {
+        exitWallMode();
+        return;
+    }
+    if (wallItems.length === 0) addCurrentItemToWall();
+    else {
+        enterWallWithExisting();
+        scrollToWallCard();
+    }
+}
+
+/* ------------------------------------------------------------------ */
 /*  Build pipeline                                                     */
 /* ------------------------------------------------------------------ */
 
@@ -309,10 +579,29 @@ function rebuild({ fit = false } = {}) {
     Object.assign(state, normalizeParams(state));
     const result = buildBracket(state);
     current = result;
-    preview.update(result, { fit });
-    renderSummary(result);
-    renderDownloads(result);
-    syncDynamicField();
+    if (wallMode && findWallItem(selectedWallId)) {
+        const item = findWallItem(selectedWallId);
+        item.params = { ...state };
+        item.result = result;
+        let pos = clampWallPosition(result.layout, item.x, item.z);
+        const others = wallItems.filter((it) => it.id !== item.id);
+        if (wallItemOverlaps(others, result.layout, pos.x, pos.z, 8)) {
+            pos = findWallPlacement(others, result.layout);
+        }
+        item.x = pos.x;
+        item.z = pos.z;
+        preview.upsertWallItem(item);
+        preview.setWallSelection(item.id);
+        renderSummary(result);
+        renderDownloads(result);
+        syncDynamicField();
+        renderWallPanel();
+    } else {
+        preview.update(result, { fit });
+        renderSummary(result);
+        renderDownloads(result);
+        syncDynamicField();
+    }
 }
 
 function scheduleRebuild({ fit = false } = {}) {
@@ -365,10 +654,13 @@ function wireEvents() {
     });
 
     bindNumber('width', 'width', PARAM_LIMITS.width, {
-        afterInput: () => { if (ready) els.vpChip.textContent = `${fmt(state.width, 1)} × ${fmt(state.depth, 1)} mm`; },
+        afterInput: () => { if (ready) els.vpChip.textContent = itemDimsText(state); },
     });
     bindNumber('depth', 'depth', PARAM_LIMITS.depth, {
-        afterInput: () => { if (ready) els.vpChip.textContent = `${fmt(state.width, 1)} × ${fmt(state.depth, 1)} mm`; },
+        afterInput: () => { if (ready) els.vpChip.textContent = itemDimsText(state); },
+    });
+    bindNumber('itemHeight', 'itemHeight', PARAM_LIMITS.itemHeight, {
+        afterInput: () => { if (ready) els.vpChip.textContent = itemDimsText(state); },
     });
     bindNumber('plateThickness', 'plateThickness', PARAM_LIMITS.plateThickness);
     bindNumber('lipHeight', 'lipHeight', PARAM_LIMITS.lipHeight);
@@ -392,6 +684,11 @@ function wireEvents() {
         preset.addEventListener('click', () => {
             state.width = clamp(Number(preset.dataset.width), PARAM_LIMITS.width[0], PARAM_LIMITS.width[1]);
             state.depth = clamp(Number(preset.dataset.depth), PARAM_LIMITS.depth[0], PARAM_LIMITS.depth[1]);
+            state.itemHeight = clamp(
+                Number(preset.dataset.height) || DEFAULT_PARAMS.itemHeight,
+                PARAM_LIMITS.itemHeight[0],
+                PARAM_LIMITS.itemHeight[1],
+            );
             syncInputsFromState({ preserveActive: false });
             rebuild({ fit: true });
         });
@@ -428,6 +725,42 @@ function wireEvents() {
         preview.setModelTransparent(on);
         showToast(on ? '模型已半透明' : '模型已恢复不透明');
     });
+
+    els.wallModeBtn.addEventListener('click', toggleWallMode);
+    els.addWallBtn.addEventListener('click', addCurrentItemToWall);
+    els.wallList.addEventListener('click', (event) => {
+        const removeBtn = event.target.closest('[data-wall-del]');
+        if (removeBtn) {
+            removeWallItem(Number(removeBtn.dataset.wallDel));
+            return;
+        }
+        const pickBtn = event.target.closest('[data-wall-pick]');
+        if (pickBtn) pickWallItem(Number(pickBtn.dataset.wallPick));
+    });
+    els.alignLeftBtn.addEventListener('click', () => alignWall('left'));
+    els.alignLevelBtn.addEventListener('click', () => alignWall('level'));
+    els.clearWallBtn.addEventListener('click', clearWall);
+
+    preview.setWallHandlers({
+        onSelect: (id) => {
+            if (!wallMode) return;
+            if (selectedWallId !== id) selectWallItem(id);
+        },
+        onMove: (id, x, z) => {
+            const item = findWallItem(id);
+            if (!item) return;
+            item.x = x;
+            item.z = z;
+            updateWallSelectionMeta();
+        },
+        onMoveEnd: (id, x, z) => {
+            const item = findWallItem(id);
+            if (!item) return;
+            item.x = x;
+            item.z = z;
+            renderWallPanel();
+        },
+    });
 }
 
 /* ------------------------------------------------------------------ */
@@ -439,6 +772,7 @@ async function boot() {
     syncInputsFromState({ preserveActive: false });
     syncDynamicField();
     wireEvents();
+    renderWallPanel();
     try {
         const module = await Module({ locateFile: () => wasmUrl });
         initKernel(module);
@@ -448,8 +782,29 @@ async function boot() {
         window.__skadis = {
             get state() { return { ...state }; },
             get result() { return current; },
+            get wall() {
+                return {
+                    mode: wallMode,
+                    selectedId: selectedWallId,
+                    items: wallItems.map((item) => ({
+                        id: item.id,
+                        x: item.x,
+                        z: item.z,
+                        params: { ...item.params },
+                    })),
+                };
+            },
             rebuild,
             preview,
+            wallActions: {
+                toggle: toggleWallMode,
+                add: addCurrentItemToWall,
+                alignLeft: () => alignWall('left'),
+                alignLevel: () => alignWall('level'),
+                clear: clearWall,
+                select: pickWallItem,
+                remove: removeWallItem,
+            },
         };
     } catch (error) {
         console.error(error);

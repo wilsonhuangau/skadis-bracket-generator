@@ -53,6 +53,7 @@ export const TYPES = Object.freeze([
 export const DEFAULT_PARAMS = Object.freeze({
     width: 160,
     depth: 130,
+    itemHeight: 40,
     type: 'hooks',
     hookWidth: 20,
     plateWidth: 32,
@@ -69,6 +70,7 @@ export const DEFAULT_PARAMS = Object.freeze({
 export const PARAM_LIMITS = Object.freeze({
     width: [40, 320],
     depth: [40, 240],
+    itemHeight: [15, 300],
     hookWidth: [12, 40],
     plateWidth: [18, 60],
     plateThickness: [3, 10],
