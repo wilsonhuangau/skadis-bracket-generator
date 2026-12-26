@@ -42,8 +42,9 @@ for (const type of ['hooks', 'plates', 'full']) {
             ok(part.mesh.volume > 1000, `${type} ${size.width} ${part.key}: positive volume ${part.mesh.volume}`);
             ok(Number.isFinite(part.mesh.volume), `${type} ${size.width} ${part.key}: finite volume`);
             ok(part.mesh.triangles > 12, `${type} ${size.width} ${part.key}: has triangles`);
-            // Print-ready combined STL
-            const out = exportPartMesh(part, true);
+            ok(part.mesh.components === 1, `${type} ${size.width} ${part.key}: single connected solid (components=${part.mesh.components})`);
+            // Print-ready STL
+            const out = exportPartMesh(part);
             const stl = meshToBinarySTL(out, 'test');
             const facets = new DataView(stl.buffer).getUint32(80, true);
             ok(stl.length === 84 + facets * 50, `${type} ${size.width} ${part.key}: STL length`);
@@ -52,26 +53,7 @@ for (const type of ['hooks', 'plates', 'full']) {
             // exported print height (upright = 58mm, minimal side-lying = arm width)
             const h = out.bounds.max[2] - out.bounds.min[2];
             ok(Math.abs(h - layout.stats.printHeight) < 0.05, `${type} ${size.width} ${part.key}: print height ${h.toFixed(2)} vs ${layout.stats.printHeight.toFixed(2)}`);
-            // supports, if any, stand on the bed and stay 0.2 below the overhang
-            const side = layout.stats.printOrientation === 'side';
-            const x0 = -layout.stats.partWidth / 2;
-            for (const s of part.supportMeshes) {
-                ok(s.volume > 1, `${type} ${size.width} ${part.key}: support volume`);
-                if (side) {
-                    ok(Math.abs(s.bounds.min[0] - x0) < 1e-6, `${type} ${size.width} ${part.key}: side support on bed x`);
-                    const top = s.bounds.max[0];
-                    const isHook = Math.abs(top - (-layout.constants.halfTab - 0.2)) < 1e-3;
-                    const isRib = Math.abs(top - (-SKADIS.minimalRibThickness / 2 - 0.2)) < 1e-3;
-                    ok(isHook || isRib, `${type} ${size.width} ${part.key}: side support top ${top} sits 0.2 below hook/rib`);
-                } else {
-                    ok(Math.abs(s.bounds.min[2] - (-layout.params.plateThickness)) < 1e-6, `${type} ${size.width} ${part.key}: support on bed`);
-                    const top = s.bounds.max[2];
-                    const isLow = Math.abs(top - (8 - SKADIS.tabHeight / 2 - SKADIS.lipDrop - 0.2)) < 1e-3;
-                    const isHigh = Math.abs(top - (48 - SKADIS.tabHeight / 2 - SKADIS.lipDrop - 0.2)) < 1e-3;
-                    ok(isLow || isHigh, `${type} ${size.width} ${part.key}: support top ${top} sits 0.2 below a lip`);
-                }
-            }
-            // parse the binary STL back: finite vertices, unit normals, on-bed bounds
+            // parse the binary STL back: finite vertices, unit normals
             if (size.width === 160) {
                 const dv = new DataView(stl.buffer, stl.byteOffset, stl.byteLength);
                 for (let f = 0; f < facets; f++) {
@@ -119,7 +101,7 @@ for (const type of ['hooks', 'plates']) {
     const result = buildBracket({ ...DEFAULT_PARAMS, width: 160, depth: 130, type });
     const left = result.parts.find((p) => p.key === 'left');
     const right = result.parts.find((p) => p.key === 'right');
-    const two = exportTwoUpMesh(left, right, 6, true);
+    const two = exportTwoUpMesh(left, right, 6);
     const w = two.bounds.max[0] - two.bounds.min[0];
     const d = two.bounds.max[1] - two.bounds.min[1];
     const expectedW = left.printOrientation === 'side'
@@ -136,17 +118,12 @@ function leftPartWidth(layout) {
     return layout.stats.printOrientation === 'side' ? layout.stats.printWidth : layout.stats.partWidth;
 }
 
-// Supports toggle
-const noSup = buildBracket({ ...DEFAULT_PARAMS, type: 'full', supports: false });
-ok(noSup.parts[0].supportMeshes.length === 0, 'supports toggle off');
-const withSup = buildBracket({ ...DEFAULT_PARAMS, type: 'full', supports: true });
-ok(withSup.parts[0].supportMeshes.length === withSup.layout.columns.length * 2, 'supports count = columns * 2');
-
 // Side walls toggle
+const wallOn = buildBracket({ ...DEFAULT_PARAMS, type: 'full', sideWalls: true });
 const pure = buildBracket({ ...DEFAULT_PARAMS, type: 'full', sideWalls: false });
-ok(pure.layout.shelfWidth < withSup.layout.shelfWidth, 'side walls off makes shelf narrower');
+ok(pure.layout.shelfWidth < wallOn.layout.shelfWidth, 'side walls off makes shelf narrower');
 const pureVol = pure.parts[0].mesh.volume;
-const wallVol = withSup.parts[0].mesh.volume;
+const wallVol = wallOn.parts[0].mesh.volume;
 ok(wallVol > pureVol * 1.1, 'side walls add material');
 
 // 极简挂钩 never has side walls, regardless of the sideWalls flag
@@ -182,7 +159,6 @@ ok(gussetMin.layout.constants.ribRun === gussetMin.layout.params.depth / 2, 'hoo
 ok(gussetMin.layout.constants.itemBackY === gussetMin.layout.constants.tb, 'hooks item sits flush against backplate');
 ok(Math.abs(gussetMin.layout.constants.footprintDepth - gussetPlates.layout.constants.footprintDepth) < 1e-9, 'hooks arm depth unchanged');
 ok(gussetMin.layout.stats.printOrientation === 'side', 'hooks exported lying on side');
-ok(gussetMin.parts[0].supportMeshes.length === 3, 'hooks side-print has 2 hook supports + 1 rib support');
 ok(gussetPlates.layout.constants.minimalTail === 0, 'plates has no T tail');
 
 // Summary for humans
@@ -198,7 +174,6 @@ for (const type of ['hooks', 'plates', 'full']) {
         partWidth: +l.stats.partWidth.toFixed(1),
         printDepth: +l.stats.footprintDepth.toFixed(1),
         height: +l.constants.height.toFixed(1),
-        supports: r.parts.reduce((n, p) => n + p.supportMeshes.length, 0),
         warnings: l.warnings,
     }));
 }

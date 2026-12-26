@@ -15,21 +15,18 @@ function orientForPrint(mesh, orientation) {
     return { ...mesh, positions, bounds: meshBounds({ positions }) };
 }
 
-function partMesh(part, includeSupports) {
-    const list = includeSupports && part.supportMeshes.length
-        ? [part.mesh, ...part.supportMeshes]
-        : [part.mesh];
-    return orientForPrint(mergeMeshes(list), part.printOrientation);
+function partMesh(part) {
+    return orientForPrint(part.mesh, part.printOrientation);
 }
 
-export function exportPartMesh(part, includeSupports = true) {
-    return centerOnBed(partMesh(part, includeSupports));
+export function exportPartMesh(part) {
+    return centerOnBed(partMesh(part));
 }
 
-/** Two parts centered on one bed, separated by `gap` mm along the bed's wider layout axis. */
-export function exportTwoUpMesh(leftPart, rightPart, gap = 6, includeSupports = true) {
-    const left = exportPartMesh(leftPart, includeSupports);
-    const right = exportPartMesh(rightPart, includeSupports);
+/** Two parts centered on one bed, separated by `gap` mm along the bed's layout axis. */
+export function exportTwoUpMesh(leftPart, rightPart, gap = 6) {
+    const left = exportPartMesh(leftPart);
+    const right = exportPartMesh(rightPart);
     const wl = left.bounds.max[0] - left.bounds.min[0];
     const wr = right.bounds.max[0] - right.bounds.min[0];
     const dl = left.bounds.max[1] - left.bounds.min[1];

@@ -88,6 +88,7 @@ export function toMesh(solid) {
         indices,
         bounds: { min: [...box.min], max: [...box.max] },
         volume: solid.volume(),
+        components: solid.decompose().length,
         triangles: indices.length / 3,
     };
 }

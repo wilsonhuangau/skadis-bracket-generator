@@ -64,7 +64,6 @@ export const DEFAULT_PARAMS = Object.freeze({
     sideClearance: 0.5,
     frontClearance: 0.5,
     sideWalls: true,
-    supports: true,
 });
 
 export const PARAM_LIMITS = Object.freeze({
@@ -90,7 +89,6 @@ export function normalizeParams(input = {}) {
     }
     if (!TYPES.some((t) => t.id === p.type)) p.type = 'hooks';
     p.sideWalls = Boolean(p.sideWalls);
-    p.supports = Boolean(p.supports);
     return p;
 }
 
@@ -125,8 +123,7 @@ export function computeLayout(input) {
     const yLipBack = yLipFront - SKADIS.lipThickness;
     const bedZ = -ts;
     const zTop = SKADIS.plateTop;
-    // Include the rear foot of the break-away support pillars in the printed bounding depth.
-    const footprintDepth = yFront - (yLipBack - 2.2);
+    const footprintDepth = yFront - yLipBack;
     const height = zTop - backBottom;
     const usableDepth = p.depth + fc;
     const warnings = [];
@@ -322,7 +319,13 @@ function roundedRectPoints(width, height, radius, cx = 0, cy = 0, segments = 8) 
     return points;
 }
 
-/** Rounded rectangular prism (all 12 edges and 8 corners filleted by r), via intersection of three rounded extrusions. */
+/** Sharp rectangular prism, used for functional features (hooks, reinforcing rib). */
+function sharpBox(x0, y0, z0, x1, y1, z1) {
+    const { Manifold } = kernel();
+    return Manifold.cube([x1 - x0, y1 - y0, z1 - z0]).translate([x0, y0, z0]);
+}
+
+/** Rounded rectangular prism (all 12 edges filleted by r), for visible outer corners only. */
 function box(x0, y0, z0, x1, y1, z1, r = 1.6) {
     const { CrossSection } = kernel();
     const w = x1 - x0, d = y1 - y0, h = z1 - z0;
@@ -335,16 +338,6 @@ function box(x0, y0, z0, x1, y1, z1, r = 1.6) {
     });
     const prismX = extrudeYZ(roundedRectPoints(d, h, rr, cy, cz), x0, x1);
     return prismZ.intersect(prismY).intersect(prismX);
-}
-
-/** Round the corners of a 2D polygon profile (CrossSection offset trick). */
-function roundProfile(points, r) {
-    const { CrossSection } = kernel();
-    return new CrossSection([points])
-        .offset(-r, 'Round', 2, 12)
-        .offset(2 * r, 'Round', 2, 12)
-        .offset(-r, 'Round', 2, 12)
-        .simplify(0.01);
 }
 
 /** Extrude a polygon or CrossSection drawn in the (y, z) plane across x from x0 to x1. */
@@ -363,76 +356,17 @@ function addHook(solids, layout, column, hookZ) {
     const { halfTab, boardT, yLipFront, yLipBack, ts } = layout.constants;
     const tabHalf = SKADIS.tabHeight / 2;
     const neckStartY = yLipFront - 0.5;
-    const tabR = Math.min(1.2, halfTab - 0.3, tabHalf - 0.1);
-    const lipR = Math.min(1.0, SKADIS.lipThickness / 2 - 0.1, halfTab - 0.3);
     // Neck: passes through the board slot and reaches into the lip behind the board.
-    solids.push(box(
+    solids.push(sharpBox(
         column - halfTab, neckStartY, hookZ - tabHalf,
-        column + halfTab, 0.5, hookZ + tabHalf, tabR,
+        column + halfTab, 0.5, hookZ + tabHalf,
     ));
     // Lip: hangs 6 mm below the tab bottom, 3 mm thick, behind the board.
-    solids.push(box(
+    solids.push(sharpBox(
         column - halfTab, yLipBack, hookZ - tabHalf - SKADIS.lipDrop,
-        column + halfTab, yLipFront, hookZ + tabHalf, lipR,
+        column + halfTab, yLipFront, hookZ + tabHalf,
     ));
     void boardT; void ts;
-}
-
-function makeSupportPillar(layout, column, hookZ) {
-    const { Manifold } = kernel();
-    const { halfTab, bedZ, yLipFront, yLipBack } = layout.constants;
-    const tabHalf = SKADIS.tabHeight / 2;
-    const lipBottom = hookZ - tabHalf - SKADIS.lipDrop;
-    const top = lipBottom - 0.2; // one 0.2 mm layer gap: snaps off after printing
-    if (top - bedZ < 0.4) return null;
-    const bottom = {
-        x0: column - 5.0, x1: column + 5.0,
-        y0: yLipBack - 2.2, y1: yLipFront + 2.2,
-    };
-    const head = {
-        x0: column - halfTab - 0.3, x1: column + halfTab + 0.3,
-        y0: yLipBack - 0.2, y1: yLipFront + 0.2,
-    };
-    const points = [];
-    for (const z of [bedZ, top]) {
-        const r = z === bedZ ? bottom : head;
-        for (const x of [r.x0, r.x1]) for (const y of [r.y0, r.y1]) points.push([x, y, z]);
-    }
-    return Manifold.hull(points);
-}
-
-function makeSideHookSupport(layout, hookZ, x0) {
-    const { Manifold } = kernel();
-    const { halfTab, yLipFront, yLipBack } = layout.constants;
-    const tabTop = hookZ + SKADIS.tabHeight / 2;
-    const lipBottom = hookZ - SKADIS.tabHeight / 2 - SKADIS.lipDrop;
-    const topX = -halfTab - 0.2; // 0.2 mm below the hook band in the side-lying print direction
-    if (topX - x0 < 0.4) return null;
-    const foot = { x: x0, y0: yLipBack - 2.2, y1: 1.5, z0: lipBottom - 2, z1: tabTop + 2 };
-    const head = { x: topX, y0: yLipBack - 0.2, y1: 0.2, z0: lipBottom, z1: tabTop - 0.2 };
-    const points = [];
-    for (const r of [foot, head]) for (const y of [r.y0, r.y1]) for (const z of [r.z0, r.z1]) points.push([r.x, y, z]);
-    return Manifold.hull(points);
-}
-
-function makeSideRibSupport(layout, x0) {
-    const { Manifold } = kernel();
-    const { tb, ts, minimalTail, ribRun } = layout.constants;
-    const topX = -SKADIS.minimalRibThickness / 2 - 0.2;
-    if (topX - x0 < 0.4) return null;
-    const zBottom = -ts - minimalTail;
-    const foot = { x: x0, y0: tb, y1: tb + Math.min(ribRun, minimalTail + 4), z0: zBottom, z1: -ts + 0.5 };
-    // small head strictly inside the triangular rib footprint
-    const head = {
-        x: topX,
-        y0: tb + ribRun * 0.30,
-        y1: tb + ribRun * 0.40,
-        z0: zBottom + minimalTail * 0.10,
-        z1: zBottom + minimalTail * 0.25,
-    };
-    const points = [];
-    for (const r of [foot, head]) for (const y of [r.y0, r.y1]) for (const z of [r.z0, r.z1]) points.push([r.x, y, z]);
-    return Manifold.hull(points);
 }
 
 function makeSectionSolid(layout, section) {
@@ -450,23 +384,25 @@ function makeSectionSolid(layout, section) {
     if (lipH > 0.01) {
         solids.push(box(x0, yFront - lipT, -ts, x1, yFront, lipH, Math.min(1.8, lipT / 2 - 0.1)));
     }
-    // 极简模式：托板下方、垂直墙面的居中三角加强筋（沿 x 薄片，只起强化作用，不占用物品空间）。
+    // 极简模式：托板下方、垂直墙面的居中三角加强筋（沿 x 薄片，只起强化作用）。
+    // 尖角不倒圆，并向后/向上嵌入背板与托板，确保连接牢固且尖端到达重心。
     if (p.type === 'hooks') {
         const halfRib = SKADIS.minimalRibThickness / 2;
-        solids.push(extrudeYZ(roundProfile([
-            [tb, backBottom],
-            [tb + ribRun, -ts],
-            [tb, -ts],
-        ], Math.min(1.0, minimalTail / 3)), -halfRib, halfRib));
+        const backEmbed = 2.5; // 深入背板以避开背板圆角
+        solids.push(extrudeYZ([
+            [tb - backEmbed, backBottom + 0.5],
+            [tb + ribRun, -ts + 0.5],
+            [tb - backEmbed, -ts + 0.5],
+        ], -halfRib, halfRib));
     }
     // Outer side walls: low lip at the front, sweeping up to a deep gusset at the back.
     if (layout.constants.sideWalls) {
-        const profile = roundProfile([
+        const profile = [
             [tb, -ts],
             [yFront, -ts],
             [yFront, lipH],
             [tb, ribBackHeight],
-        ], 1.2);
+        ];
         for (const side of section.wallSides) {
             if (side === 'right') solids.push(extrudeYZ(profile, x1 - ribT, x1));
             if (side === 'left') solids.push(extrudeYZ(profile, x0, x0 + ribT));
@@ -499,8 +435,9 @@ function prepareSections(layout) {
 /**
  * Build all solids for the selected type/parameters.
  * Returns plain mesh data (safe outside Manifold's WASM heap):
- *   { layout, parts: [{ key, label, mesh, supportMeshes, anchorX }] }
+ *   { layout, parts: [{ key, label, mesh, anchorX }] }
  * Side pieces' meshes are in local coordinates around their hook column; place at anchorX for mounting preview.
+ * No built-in supports: the slicer generates supports where needed.
  */
 export function buildBracket(input) {
     const layout = computeLayout(input);
@@ -510,43 +447,13 @@ export function buildBracket(input) {
         for (const meta of layout.parts) {
             const section = sections.find((s) => s.key === meta.key);
             const solid = makeSectionSolid(layout, section);
-            const mesh = toMesh(solid);
-            const supportMeshes = [];
-            if (layout.params.supports) {
-                if (layout.params.type === 'hooks') {
-                    const [x0] = section.xRange;
-                    for (const hookZ of SKADIS.hookZ) {
-                        const support = makeSideHookSupport(layout, hookZ, x0);
-                        if (support) {
-                            supportMeshes.push(toMesh(support));
-                            support.delete();
-                        }
-                    }
-                    const ribSupport = makeSideRibSupport(layout, x0);
-                    if (ribSupport) {
-                        supportMeshes.push(toMesh(ribSupport));
-                        ribSupport.delete();
-                    }
-                } else {
-                    for (const hookZ of SKADIS.hookZ) {
-                        for (const column of section.localColumns) {
-                            const support = makeSupportPillar(layout, column, hookZ);
-                            if (support) {
-                                supportMeshes.push(toMesh(support));
-                                support.delete();
-                            }
-                        }
-                    }
-                }
-            }
             parts.push({
                 key: meta.key,
                 label: meta.label,
                 filename: meta.filename,
                 anchorX: meta.anchorX,
                 printOrientation: layout.stats.printOrientation,
-                mesh,
-                supportMeshes,
+                mesh: toMesh(solid),
             });
         }
         return { layout, parts, boardLattice: boardLatticeFor(layout) };

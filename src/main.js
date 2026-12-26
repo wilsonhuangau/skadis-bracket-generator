@@ -118,7 +118,6 @@ function syncInputsFromState({ preserveActive = true } = {}) {
     set('boardThickness', fmt(state.boardThickness, 1));
     if (state.type !== 'full') set('armWidth', fmt(state[armKey()], 1));
     $('sideWalls').checked = state.sideWalls;
-    $('supports').checked = state.supports;
 }
 
 function syncDynamicField() {
@@ -174,11 +173,8 @@ function renderSummary(result) {
     const sideNote = p.type === 'hooks'
         ? '极简 STL 已侧放（托臂宽度方向朝上，侧躺 T 与托板下方居中三角加强筋平放打印）；'
         : 'STL 已按直立方向摆好，可直接切片；';
-    const supportTarget = p.type === 'hooks' ? '挂钩卡舌与中央三角加强筋' : '挂钩后侧';
     const settings = '建议 0.2 mm 层高、4 圈外墙、25% 填充，PETG 或 PLA+。';
-    const printTip = p.supports
-        ? `${sideNote}${settings}内置可掰断支撑已包含在 STL 中，会托住${supportTarget}；打印后沿 0.2 mm 间隙掰掉即可，切片时无需再开支撑。`
-        : `${sideNote}${settings}已关闭内置支撑：请在切片软件中为${supportTarget}添加支撑。`;
+    const printTip = `${sideNote}${settings}模型不含内置支撑；请在切片软件中按需开启支撑（挂钩卡舌与加强筋下侧悬垂处）。`;
     els.summary.innerHTML = `
         <div class="summary-head">
             <h3>生成结果</h3>
@@ -282,23 +278,22 @@ function triggerDownload(bytes, filename) {
 function handleDownload(mode) {
     if (!current) return;
     const p = current.layout.params;
-    const includeSupports = p.supports;
     const size = `${Math.round(p.width)}x${Math.round(p.depth)}`;
     let mesh;
     let filename;
     if (mode === 'full') {
         const part = current.parts[0];
-        mesh = exportPartMesh(part, includeSupports);
+        mesh = exportPartMesh(part);
         filename = `skadis-full-shelf-${size}.stl`;
     } else if (mode === 'pair') {
         const left = current.parts.find((part) => part.key === 'left');
         const right = current.parts.find((part) => part.key === 'right');
-        mesh = exportTwoUpMesh(left, right, 6, includeSupports);
+        mesh = exportTwoUpMesh(left, right, 6);
         filename = `skadis-bracket-pair-${size}.stl`;
     } else {
         const part = current.parts.find((item) => item.key === mode);
         if (!part) return;
-        mesh = exportPartMesh(part, includeSupports);
+        mesh = exportPartMesh(part);
         filename = filenameFor(part, p);
     }
     const stl = meshToBinarySTL(mesh, 'SKADIS pegboard bracket generator');
@@ -406,10 +401,6 @@ function wireEvents() {
         state.sideWalls = event.target.checked;
         refreshTypeIcon();
         syncDynamicField();
-        scheduleRebuild();
-    });
-    $('supports').addEventListener('change', (event) => {
-        state.supports = event.target.checked;
         scheduleRebuild();
     });
 
