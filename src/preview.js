@@ -289,11 +289,11 @@ export function createPreview(container) {
     function updateItem(layout) {
         disposeGroup(itemGroup);
         const p = layout.params;
-        const tb = layout.constants.tb;
+        const itemBack = layout.constants.itemBackY;
         const itemH = Math.min(42, Math.max(22, p.depth * 0.27));
         const geo = new THREE.BoxGeometry(p.width, itemH, p.depth);
         const mesh = new THREE.Mesh(geo, itemMaterial);
-        mesh.position.set(0, itemH / 2, -(tb + p.depth / 2));
+        mesh.position.set(0, itemH / 2, -(itemBack + p.depth / 2));
         mesh.castShadow = false;
         itemGroup.add(mesh);
         const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo), itemEdgeMaterial);

@@ -153,6 +153,14 @@ for (const width of [60, 80, 100, 160, 180, 200, 300]) {
     ok(Math.abs((right.xRange[0] + right.xRange[1]) / 2) < 1e-9, `hooks ${width}: local arm centered on hook column`);
 }
 
+// 极简模式：托臂前延并加 45° 三角加强筋，物品起点后移，可用深度不变
+const gussetMin = buildBracket({ ...DEFAULT_PARAMS, type: 'hooks' });
+const gussetPlates = buildBracket({ ...DEFAULT_PARAMS, type: 'plates' });
+ok(gussetMin.layout.constants.gussetRun === 14, 'hooks gussetRun = 14mm');
+ok(gussetMin.layout.constants.itemBackY === gussetMin.layout.constants.tb + 14, 'hooks item starts behind gusset');
+ok(Math.abs(gussetMin.layout.constants.footprintDepth - gussetPlates.layout.constants.footprintDepth - 14) < 1e-9, 'hooks arm is 14mm deeper than plates');
+ok(gussetPlates.layout.constants.gussetRun === 0, 'plates has no gusset');
+
 // Summary for humans
 console.log(`Geometry checks: ${checks - failures}/${checks} passed, ${failures} failed.`);
 for (const type of ['hooks', 'plates', 'full']) {

@@ -22,6 +22,7 @@ export const SKADIS = Object.freeze({
     boardGap: 0.3,
     ribThickness: 3.0,
     ribBackHeight: 22.0,
+    minimalGusset: 14.0,   // 极简模式：托臂向前延长并在背板根部加 45° 三角加强筋
     hookZ: Object.freeze([8.0, 48.0]), // tab centres above shelf top
     plateTop: 53.0,
 });
@@ -31,7 +32,7 @@ export const TYPES = Object.freeze([
         id: 'hooks',
         name: '极简挂钩',
         tag: '最省料',
-        desc: '左右各一片窄托臂底板，向内吸附到就近孔位，挂钩居中、支架略窄于物品；只带最外侧前挡边，没有左右挡板。',
+        desc: '左右各一片窄托臂底板，向内吸附到就近孔位，挂钩居中、支架略窄于物品；底板前延并带 45° 三角加强筋，只带最外侧前挡边，没有左右挡板。',
     },
     {
         id: 'plates',
@@ -113,7 +114,9 @@ export function computeLayout(input) {
     // 极简挂钩只保留托臂底板 + 最外侧前挡边，不要左右挡板/加强筋。
     const sideWalls = Boolean(p.sideWalls && p.type !== 'hooks');
     const ribT = sideWalls ? SKADIS.ribThickness : 0;
-    const yFront = tb + p.depth + fc + (hasLip ? lipT : 0);
+    const gussetRun = p.type === 'hooks' ? SKADIS.minimalGusset : 0;
+    const itemBackY = tb + gussetRun;
+    const yFront = itemBackY + p.depth + fc + (hasLip ? lipT : 0);
     const yLipFront = -(boardT + SKADIS.boardGap);
     const yLipBack = yLipFront - SKADIS.lipThickness;
     const bedZ = -ts;
@@ -126,7 +129,8 @@ export function computeLayout(input) {
     const layout = {
         params: p,
         constants: {
-            ts, tb, lipH, lipT, cs, fc, boardT, halfTab, ribT, sideWalls, yFront, yLipFront, yLipBack,
+            ts, tb, lipH, lipT, cs, fc, boardT, halfTab, ribT, sideWalls,
+            gussetRun, itemBackY, yFront, yLipFront, yLipBack,
             bedZ, zTop, footprintDepth, height, usableDepth, ribBackHeight: Math.max(SKADIS.ribBackHeight, lipH),
         },
         sections: [],
@@ -363,6 +367,15 @@ function makeSectionSolid(layout, section) {
     // Front lip.
     if (lipH > 0.01) {
         solids.push(box(x0, yFront - lipT, -ts, x1, yFront, lipH));
+    }
+    // 极简模式：没有侧挡板，在背板与托板交界处加一条 45° 三角加强筋（贯穿整个托臂宽度）。
+    if (layout.constants.gussetRun > 0) {
+        const g = layout.constants.gussetRun;
+        solids.push(extrudeYZ([
+            [tb, 0],
+            [tb + g, 0],
+            [tb, g],
+        ], x0, x1));
     }
     // Outer side walls: low lip at the front, sweeping up to a deep gusset at the back.
     if (layout.constants.sideWalls) {
