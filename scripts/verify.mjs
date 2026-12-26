@@ -139,6 +139,20 @@ const platesNoWalls = buildBracket({ ...DEFAULT_PARAMS, type: 'plates', sideWall
 ok(platesWalls.layout.constants.sideWalls === true, 'plates keeps side walls when requested');
 ok(platesWalls.parts[0].mesh.volume > platesNoWalls.parts[0].mesh.volume * 1.05, 'plates side walls add material');
 
+// 极简挂钩：挂钩居中，托臂向内略窄于物品
+for (const width of [60, 80, 100, 160, 180, 200, 300]) {
+    const r = buildBracket({ ...DEFAULT_PARAMS, type: 'hooks', width });
+    const arm = r.layout.arm;
+    ok(arm.centered === true, `hooks ${width}: centered arm`);
+    ok(Math.abs((arm.xIn + arm.xOut) / 2 - arm.column) < 1e-9, `hooks ${width}: hook centered in arm`);
+    ok(arm.column % 20 === 0 && arm.column >= 20, `hooks ${width}: valid column ${arm.column}`);
+    ok(arm.xOut <= width / 2 + 1e-6, `hooks ${width}: arm outer edge inside item (${arm.xOut} <= ${width / 2})`);
+    ok(arm.xIn >= 2.5 - 1e-6, `hooks ${width}: center gap >= 5mm`);
+    ok(Math.abs(arm.supportWidth - arm.pieceWidth) < 1e-9, `hooks ${width}: piece width equals support width`);
+    const right = r.layout.sections.find((s) => s.key === 'right');
+    ok(Math.abs((right.xRange[0] + right.xRange[1]) / 2) < 1e-9, `hooks ${width}: local arm centered on hook column`);
+}
+
 // Summary for humans
 console.log(`Geometry checks: ${checks - failures}/${checks} passed, ${failures} failed.`);
 for (const type of ['hooks', 'plates', 'full']) {

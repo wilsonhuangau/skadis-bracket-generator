@@ -31,7 +31,7 @@ export const TYPES = Object.freeze([
         id: 'hooks',
         name: '极简挂钩',
         tag: '最省料',
-        desc: '左右各一片窄托臂底板，只带最外侧前挡边，没有左右挡板；用料最少、打印最快。',
+        desc: '左右各一片窄托臂底板，向内吸附到就近孔位，挂钩居中、支架略窄于物品；只带最外侧前挡边，没有左右挡板。',
     },
     {
         id: 'plates',
@@ -77,6 +77,7 @@ export const PARAM_LIMITS = Object.freeze({
 });
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+const fmtMm = (value) => String(Math.round(value * 10) / 10);
 
 export function normalizeParams(input = {}) {
     const p = { ...DEFAULT_PARAMS, ...input };
@@ -184,30 +185,50 @@ export function computeLayout(input) {
             height,
         };
     } else {
-        const requested = p.type === 'hooks' ? p.hookWidth : p.plateWidth;
-        const maxArm = Math.max(8, p.width / 2 + cs - 2.5);
-        const armW = clamp(requested, 8, maxArm);
-        const xOut = p.width / 2 + cs + ribT;
-        let xIn = xOut - ribT - armW;
-        const margin = 1.0;
-        const lo = xIn + halfTab + margin;
-        const hi = xOut - halfTab - margin;
-        const center = (xIn + xOut) / 2;
-        const candidates = [];
-        for (let k = Math.max(1, Math.ceil(lo / 20)); k <= Math.floor(hi / 20); k++) candidates.push(k * 20);
-        let column;
-        if (candidates.length) {
-            column = candidates.reduce((best, c) => (Math.abs(c - center) < Math.abs(best - center) ? c : best), candidates[0]);
+        let xIn, xOut, rightRange, leftRange, supportWidth, pieceWidth, column, clamped;
+        let inset = null;
+        if (p.type === 'hooks') {
+            // 极简模式：从物品边缘向内找最近的 20 mm 孔位，托臂以挂钩为中心，整体略窄于物品。
+            const requested = p.hookWidth;
+            let armW = clamp(requested, 8, Math.max(8, p.width / 2 - 2.5));
+            column = 20 * Math.floor((p.width / 2 - armW / 2) / 20 + 1e-9);
+            if (column < 20) column = 20; // 左右两列至少相距 40 mm
+            armW = Math.min(armW, Math.max(8, 2 * (column - 2.5))); // 左右两件内侧至少留 5 mm
+            xIn = column - armW / 2;
+            xOut = column + armW / 2;
+            rightRange = [-armW / 2, armW / 2];
+            leftRange = [-armW / 2, armW / 2];
+            supportWidth = armW;
+            pieceWidth = armW;
+            clamped = armW < requested - 1e-6;
+            inset = p.width / 2 - xOut;
+            layout.arm = { xIn, xOut, column, supportWidth, pieceWidth, requestedArm: requested, centered: true, inset, clamped };
         } else {
-            column = Math.max(20, Math.floor(hi / 20) * 20);
-            if (column > hi || column < lo) xIn = Math.min(xIn, column - halfTab - margin);
+            const requested = p.plateWidth;
+            const maxArm = Math.max(8, p.width / 2 + cs - 2.5);
+            const armW = clamp(requested, 8, maxArm);
+            xOut = p.width / 2 + cs + ribT;
+            xIn = xOut - ribT - armW;
+            const margin = 1.0;
+            const lo = xIn + halfTab + margin;
+            const hi = xOut - halfTab - margin;
+            const center = (xIn + xOut) / 2;
+            const candidates = [];
+            for (let k = Math.max(1, Math.ceil(lo / 20)); k <= Math.floor(hi / 20); k++) candidates.push(k * 20);
+            if (candidates.length) {
+                column = candidates.reduce((best, c) => (Math.abs(c - center) < Math.abs(best - center) ? c : best), candidates[0]);
+            } else {
+                column = Math.max(20, Math.floor(hi / 20) * 20);
+                if (column > hi || column < lo) xIn = Math.min(xIn, column - halfTab - margin);
+            }
+            supportWidth = xOut - ribT - xIn;
+            pieceWidth = xOut - xIn;
+            rightRange = [xIn - column, xOut - column];
+            leftRange = [-rightRange[1], -rightRange[0]];
+            clamped = armW < requested - 1e-6;
+            layout.arm = { xIn, xOut, column, supportWidth, pieceWidth, requestedArm: requested, centered: false, clamped };
         }
-        const supportWidth = xOut - ribT - xIn;
-        const pieceWidth = xOut - xIn;
-        const rightRange = [xIn - column, xOut - column];
-        const leftRange = [-rightRange[1], -rightRange[0]];
         layout.columns = [-column, column];
-        layout.arm = { xIn, xOut, column, supportWidth, pieceWidth, requestedArm: requested, clamped: armW < requested - 1e-6 };
         layout.sections.push({
             key: 'right',
             side: 'right',
@@ -253,8 +274,11 @@ export function computeLayout(input) {
             partWidth: pieceWidth,
             footprintDepth,
             height,
-            clampedArm: layout.arm.clamped,
+            clampedArm: clamped,
         };
+        if (p.type === 'hooks' && inset < -0.01) {
+            warnings.push(`物品较窄，受 SKÅDIS 20 mm 孔距限制，极简挂钩最内侧孔位仍使两件合计超出物品约 ${fmtMm(-inset * 2)} mm；建议改用「全支撑托架」。`);
+        }
     }
 
     if (layout.stats.partWidth > 250) {

@@ -62,7 +62,7 @@ function typeIcon(id) {
         : '';
     let arms = '';
     if (id === 'hooks') {
-        arms = `<rect x="16.5" y="20.8" width="10" height="3.7" rx="1.3" fill="currentColor"/><rect x="39.5" y="20.8" width="10" height="3.7" rx="1.3" fill="currentColor"/>`;
+        arms = `<rect x="20.5" y="20.8" width="9" height="3.7" rx="1.3" fill="currentColor"/><rect x="36.5" y="20.8" width="9" height="3.7" rx="1.3" fill="currentColor"/>`;
     } else if (id === 'plates') {
         arms = `<rect x="16.5" y="20.8" width="15" height="3.7" rx="1.3" fill="currentColor"/><rect x="34.5" y="20.8" width="15" height="3.7" rx="1.3" fill="currentColor"/>`;
     } else {
