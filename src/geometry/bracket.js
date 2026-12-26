@@ -34,7 +34,7 @@ export const TYPES = Object.freeze([
         id: 'hooks',
         name: '极简挂钩',
         tag: '最省料',
-        desc: '侧躺 T 型：左右各一片窄托臂，背板在托板下延伸一点，托板下加一块垂直墙面的居中三角加强筋；挂钩居中、无左右挡板。',
+        desc: '侧躺 T 型：左右各一片窄托臂，背板在托板下延伸一点，托板下加一块垂直墙面的居中三角加强筋并向前延伸到物品重心；挂钩居中、无左右挡板。',
     },
     {
         id: 'plates',
@@ -117,6 +117,7 @@ export function computeLayout(input) {
     const sideWalls = Boolean(p.sideWalls && p.type !== 'hooks');
     const ribT = sideWalls ? SKADIS.ribThickness : 0;
     const minimalTail = p.type === 'hooks' ? SKADIS.minimalTail : 0;
+    const ribRun = p.type === 'hooks' ? p.depth / 2 : 0; // 向外延伸到物品重心（深度中点）
     const backBottom = -ts - minimalTail;
     const itemBackY = tb;
     const yFront = tb + p.depth + fc + (hasLip ? lipT : 0);
@@ -134,7 +135,7 @@ export function computeLayout(input) {
         params: p,
         constants: {
             ts, tb, lipH, lipT, cs, fc, boardT, halfTab, ribT, sideWalls,
-            minimalTail, backBottom, itemBackY, yFront, yLipFront, yLipBack,
+            minimalTail, ribRun, backBottom, itemBackY, yFront, yLipFront, yLipBack,
             bedZ, zTop, footprintDepth, height, usableDepth, ribBackHeight: Math.max(SKADIS.ribBackHeight, lipH),
         },
         sections: [],
@@ -380,13 +381,19 @@ function makeSideHookSupport(layout, hookZ, x0) {
 
 function makeSideRibSupport(layout, x0) {
     const { Manifold } = kernel();
-    const { tb, ts, minimalTail } = layout.constants;
+    const { tb, ts, minimalTail, ribRun } = layout.constants;
     const topX = -SKADIS.minimalRibThickness / 2 - 0.2;
     if (topX - x0 < 0.4) return null;
     const zBottom = -ts - minimalTail;
-    const foot = { x: x0, y0: tb, y1: tb + minimalTail + 1.5, z0: zBottom, z1: -ts + 0.5 };
+    const foot = { x: x0, y0: tb, y1: tb + Math.min(ribRun, minimalTail + 4), z0: zBottom, z1: -ts + 0.5 };
     // small head strictly inside the triangular rib footprint
-    const head = { x: topX, y0: tb + 4, y1: tb + 6, z0: zBottom + 3, z1: zBottom + 4 };
+    const head = {
+        x: topX,
+        y0: tb + ribRun * 0.30,
+        y1: tb + ribRun * 0.40,
+        z0: zBottom + minimalTail * 0.10,
+        z1: zBottom + minimalTail * 0.25,
+    };
     const points = [];
     for (const r of [foot, head]) for (const y of [r.y0, r.y1]) for (const z of [r.z0, r.z1]) points.push([r.x, y, z]);
     return Manifold.hull(points);
@@ -394,7 +401,7 @@ function makeSideRibSupport(layout, x0) {
 
 function makeSectionSolid(layout, section) {
     const { Manifold } = kernel();
-    const { ts, tb, lipH, lipT, yFront, yLipFront, zTop, ribT, ribBackHeight, boardT, backBottom, minimalTail } = layout.constants;
+    const { ts, tb, lipH, lipT, yFront, yLipFront, zTop, ribT, ribBackHeight, boardT, backBottom, ribRun } = layout.constants;
     const p = layout.params;
     const [x0, x1] = section.xRange;
     const solids = [];
@@ -412,7 +419,7 @@ function makeSectionSolid(layout, section) {
         const halfRib = SKADIS.minimalRibThickness / 2;
         solids.push(extrudeYZ([
             [tb, backBottom],
-            [tb + minimalTail, -ts],
+            [tb + ribRun, -ts],
             [tb, -ts],
         ], -halfRib, halfRib));
     }

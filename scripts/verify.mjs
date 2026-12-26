@@ -178,6 +178,7 @@ const gussetMin = buildBracket({ ...DEFAULT_PARAMS, type: 'hooks' });
 const gussetPlates = buildBracket({ ...DEFAULT_PARAMS, type: 'plates' });
 ok(gussetMin.layout.constants.minimalTail === 12, 'hooks backplate tail = 12mm below shelf');
 ok(Math.abs(gussetMin.layout.constants.backBottom - (-gussetMin.layout.params.plateThickness - 12)) < 1e-9, 'hooks sideways-T bottom');
+ok(gussetMin.layout.constants.ribRun === gussetMin.layout.params.depth / 2, 'hooks central rib reaches item center of gravity (D/2)');
 ok(gussetMin.layout.constants.itemBackY === gussetMin.layout.constants.tb, 'hooks item sits flush against backplate');
 ok(Math.abs(gussetMin.layout.constants.footprintDepth - gussetPlates.layout.constants.footprintDepth) < 1e-9, 'hooks arm depth unchanged');
 ok(gussetMin.layout.stats.printOrientation === 'side', 'hooks exported lying on side');
