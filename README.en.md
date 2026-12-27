@@ -20,7 +20,7 @@
 
 ---
 
-SKÅDIS Bracket Generator is a client-only parametric STL generator. Enter an item's **width, depth and height**, pick one of three support styles — **Minimal hooks**, **Twin plates** or **Full shelf** — and download a binary STL ready for your slicer. The **wall simulator** lets you place several items and their generated brackets on one SKÅDIS pegboard, dragging and aligning them onto real hook slots, while the **cable manager** connects two devices and lets you add/drag free bend points along each cable.
+SKÅDIS Bracket Generator is a client-only parametric STL generator. Enter an item's **width, depth and height**, pick one of three support styles — **Minimal hooks**, **Twin plates** or **Full shelf** — and download a binary STL ready for your slicer. The **wall simulator** lets you place several items and their generated brackets on one SKÅDIS pegboard, dragging, aligning and renaming them onto real hook slots, while the **cable manager** connects two devices and lets you add/drag snap-aligned bend points along each cable.
 
 Geometry is built locally with [Manifold-3D](https://github.com/elalish/manifold) (WASM) and previewed with [Three.js](https://threejs.org/). Switch between **中文 / English** from the top bar; nothing is uploaded and all computation stays in your browser.
 
@@ -58,7 +58,7 @@ Geometry is built locally with [Manifold-3D](https://github.com/elalish/manifold
 
 - **Three support styles**: Minimal hooks (lowest material), Twin plates (balanced), and Full shelf (most solid), for small boxes, routers/ONTs and heavier long-term gear.
 - **Real SKÅDIS hole lattice**: hook columns snap to the 20 mm grid; the two hooks in each bracket are 40 mm apart vertically to prevent rotation. Tabs are 4.6 mm wide (0.2 mm clearance per side) with a 6 mm drop lip behind the board.
-- **Wall simulator**: add multiple items with their generated brackets, drag them onto actual hook slots, align left / align level, and edit/download any item's STL from the list.
+- **Wall simulator**: add multiple items with their generated brackets, drag them onto actual hook slots, align left / align level, rename each item with an on-wall label, and edit/download any item's STL from the list.
 - **Live 3D preview**: double-sided alpha-cut pegboard with R8.3 mm corners, translucent board / model toggles, auto-rotate, reset view, and a rounded item preview box scaled to the entered height.
 - **Print-ready orientation**: Minimal hooks are laid on their side (arm width upward, sideways-T and under-shelf triangular rib print flat); Twin plates and Full shelf are upright. Two side pieces default to a two-up layout on one bed.
 - **No built-in supports**: exported STLs contain only part solids; let your slicer generate supports where needed. Visible outer edges have R1.5–2.2 mm fillets, while hook tabs and the reinforcing rib stay crisp for fit and strength.
@@ -79,6 +79,7 @@ Each bracket uses **two hooks in the same column** (40 mm vertical spacing) to r
 Open **Wall simulator** from the viewport toolbar (or the "Add current item to wall" button in the sidebar):
 
 - **Multiple items**: "Add item (copy current parameters)" adds a new item and selects it, so you can change its width/depth/height/type without touching the others. You can also exit the simulator, adjust the single-item preview, then add that item to the existing wall.
+- **Rename & on-wall labels**: click the ✎ button in an item row to rename it (leave empty to restore the automatic "Item N" name). The name appears live above the item on the simulated wall, in the sidebar list and in cable connection rows, so routers, modems and boxes are easy to tell apart.
 - **Hooks always on slots**: every wall position snaps to the SKÅDIS lattice (`x` on 20 mm columns, `z` on the parity-matched 40 mm row phase). Auto-placement, dragging, resizing and alignment all keep every hook in a real slot.
 - **Snapped dragging**: drag an item along the board to snap to the nearest legal hook mount; moving to an adjacent staggered column automatically shifts the row by 20 mm. Drag empty space to orbit, scroll to zoom.
 - **Alignment (also snapped)**: **Align left** keeps each item's shelf height and aligns item left edges to the selected item at the nearest legal slot position; **Align level** gives all shelves the same height, shifting x by up to 20 mm when needed to match column parity.
@@ -172,7 +173,7 @@ npm run preview    # preview docs/
 npm run verify     # Node geometry / STL / wall-snap checks, no browser needed
 ```
 
-`npm run verify` loads the WASM kernel directly and checks 3 types × 5 sizes for volume, single connected solid, hook lattice alignment, print orientation, binary STL structure, item height, wall placement / snapping / alignment / board bounds, plus both semi-ring clip STLs (single solid, flat orientation, STL), empty-by-default cables, click-created links, right-angle paths, snap-grid bend insertion and cables-only preview data (no clip arcs). Currently **40644 checks pass**.
+`npm run verify` loads the WASM kernel directly and checks 3 types × 5 sizes for volume, single connected solid, hook lattice alignment, print orientation, binary STL structure, item height, wall placement / snapping / alignment / board bounds, plus both semi-ring clip STLs (single solid, flat orientation, STL), empty-by-default cables, click-created links, right-angle paths, snap-grid bend insertion and cables-only preview data (no clip arcs). Currently **40652 checks pass**.
 
 ## Dimension references
 

@@ -373,8 +373,59 @@ button { -webkit-tap-highlight-color: transparent; }
 .wall-dot { width: 11px; height: 11px; flex: none; border-radius: 4px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12); }
 .wall-item-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .wall-item-body strong { font-size: 11.5px; font-weight: 650; color: #314050; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.wall-item-body strong span { margin-left: 4px; font-size: 10px; font-weight: 550; color: var(--blue); }
+.wall-name-text { overflow: hidden; text-overflow: ellipsis; }
+.wall-type-tag { margin-left: 5px; font-size: 10px; font-weight: 550; color: var(--blue); }
 .wall-item-body small { font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wall-rename {
+    flex: none;
+    width: 28px;
+    border: none;
+    border-left: 1px solid var(--line);
+    background: transparent;
+    color: #9a9388;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    transition: color 0.14s, background 0.14s;
+}
+.wall-rename svg { width: 14px; height: 14px; }
+.wall-rename:hover { color: var(--blue); background: #f5faff; }
+.wall-rename-box {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 6px;
+}
+.wall-rename-box[hidden] { display: none; }
+.wall-name-input {
+    flex: 1;
+    min-width: 0;
+    height: 27px;
+    padding: 0 7px;
+    border-radius: 7px;
+    border: 1px solid var(--blue-line);
+    background: #fff;
+    color: #314050;
+    font-size: 11.5px;
+    font-weight: 600;
+}
+.wall-name-ok, .wall-name-cancel {
+    flex: none;
+    width: 24px;
+    height: 27px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--surface-2);
+    color: #496278;
+    font-size: 13px;
+    line-height: 1;
+    cursor: pointer;
+}
+.wall-name-ok:hover { border-color: #96c7a9; color: #23744a; background: #f0faf3; }
+.wall-name-cancel:hover { border-color: #eab8ad; color: #b3402e; background: #fff3f0; }
+.wall-item.is-renaming > :not(.wall-rename-box) { display: none; }
 .wall-gear {
     flex: none;
     width: 30px;
@@ -674,7 +725,7 @@ button { -webkit-tap-highlight-color: transparent; }
 }
 .btn-primary:hover { filter: brightness(1.04); box-shadow: 0 10px 22px rgba(0, 88, 163, 0.28); }
 .btn-primary:active { transform: translateY(1px); }
-.btn-primary:focus-visible, .btn-mini:focus-visible, .preset:focus-visible, .type-card:focus-visible, .vp-btn:focus-visible, .wall-pick:focus-visible, .wall-del:focus-visible, .wall-gear:focus-visible, .cable-pick:focus-visible, .cable-del:focus-visible, .clip-download-btn:focus-visible, .cable-reset-btn:focus-visible, .wall-add-btn:focus-visible, .wall-clear:focus-visible, .lang-btn:focus-visible {
+.btn-primary:focus-visible, .btn-mini:focus-visible, .preset:focus-visible, .type-card:focus-visible, .vp-btn:focus-visible, .wall-pick:focus-visible, .wall-del:focus-visible, .wall-gear:focus-visible, .wall-rename:focus-visible, .wall-name-input:focus-visible, .wall-name-ok:focus-visible, .wall-name-cancel:focus-visible, .cable-pick:focus-visible, .cable-del:focus-visible, .clip-download-btn:focus-visible, .cable-reset-btn:focus-visible, .wall-add-btn:focus-visible, .wall-clear:focus-visible, .lang-btn:focus-visible {
     outline: 3px solid rgba(0, 88, 163, 0.35);
     outline-offset: 2px;
 }

@@ -472,9 +472,52 @@ export function createPreview(container) {
     function disposeWallEntry(entry) {
         wallRoot.remove(entry.group);
         entry.group.traverse((child) => {
-            if (child.geometry) child.geometry.dispose();
+            // THREE.Sprite shares one global geometry; disposing it would break all other labels.
+            if (child.geometry && !child.isSprite) child.geometry.dispose();
             if (child.material && child.material !== bracketMaterial) child.material.dispose();
         });
+        if (entry.labelTexture) entry.labelTexture.dispose();
+    }
+
+    function drawWallLabel(entry, text, accent = false) {
+        const label = String(text ?? '').trim() || ' ';
+        entry.label = label;
+        const ctx = entry.labelCanvas.getContext('2d');
+        const W = entry.labelCanvas.width;
+        const H = entry.labelCanvas.height;
+        ctx.clearRect(0, 0, W, H);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
+        ctx.strokeStyle = accent ? '#0a65b5' : entry.color;
+        ctx.lineWidth = accent ? 6 : 4;
+        ctx.beginPath();
+        ctx.roundRect(10, 10, W - 20, H - 20, 30);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = entry.color;
+        ctx.beginPath();
+        ctx.arc(46, H / 2, 13, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#243a4f';
+        ctx.font = '600 44px -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, 74, H / 2 + 2, W - 100);
+        const measured = Math.max(70, ctx.measureText(label).width);
+        const worldW = THREE.MathUtils.clamp(90 + measured * 0.32, 104, 250);
+        const worldH = worldW * (H / W);
+        entry.labelSprite.scale.set(worldW, worldH, 1);
+        const p = entry.layout.params;
+        entry.labelSprite.position.set(
+            0,
+            p.itemHeight + worldH / 2 + 14,
+            -(entry.layout.constants.itemBackY + p.depth / 2),
+        );
+        entry.labelTexture.needsUpdate = true;
+    }
+
+    function setWallItemLabel(id, label) {
+        const entry = wallEntries.get(id);
+        if (!entry) return;
+        drawWallLabel(entry, label, entry.labelAccent);
     }
 
     function applyWallSelection() {
@@ -485,6 +528,11 @@ export function createPreview(container) {
             entry.ghostMat.needsUpdate = true;
             entry.edges.visible = selected || start;
             entry.edges.material.color.set(start ? 0x1e9e8b : 0x0a65b5);
+            const accent = selected || start;
+            if (accent !== entry.labelAccent) {
+                entry.labelAccent = accent;
+                drawWallLabel(entry, entry.label, accent);
+            }
         }
     }
 
@@ -526,14 +574,38 @@ export function createPreview(container) {
         edges.visible = false;
         group.add(edges);
 
+        const labelCanvas = document.createElement('canvas');
+        labelCanvas.width = 512;
+        labelCanvas.height = 128;
+        const labelTexture = new THREE.CanvasTexture(labelCanvas);
+        labelTexture.colorSpace = THREE.SRGBColorSpace;
+        const labelSprite = new THREE.Sprite(new THREE.SpriteMaterial({
+            map: labelTexture,
+            transparent: true,
+            depthTest: false,
+            depthWrite: false,
+            toneMapped: false,
+        }));
+        labelSprite.renderOrder = 10;
+        group.add(labelSprite);
+
         group.position.set(item.x, item.z, 0);
-        return {
+        const color = wallColorFor(item);
+        const entry = {
             group,
             ghostMat,
             edges,
             layout,
+            color,
+            labelCanvas,
+            labelTexture,
+            labelSprite,
+            label: '',
+            labelAccent: false,
             zBase: item.result.boardLattice.zBase,
         };
+        drawWallLabel(entry, item.label ?? '');
+        return entry;
     }
 
     function upsertWallItem(item) {
@@ -1004,6 +1076,7 @@ export function createPreview(container) {
         clearWallItems,
         moveWallItem,
         setWallSelection,
+        setWallItemLabel,
         setWallHandlers: (handlers) => Object.assign(wallHandlers, handlers),
         setCableHandlers: (handlers) => Object.assign(cableHandlers, handlers),
         projectDesignPoint,

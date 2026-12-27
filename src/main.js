@@ -420,8 +420,8 @@ function findConnection(id) {
 }
 
 function itemLabel(id) {
-    const index = wallItems.findIndex((item) => item.id === id);
-    return index >= 0 ? t('cable.item', { n: index + 1 }) : '?';
+    const item = findWallItem(id);
+    return item ? wallItemName(item) : '?';
 }
 
 function renderCableStatus() {
@@ -698,6 +698,18 @@ function findWallItem(id) {
     return wallItems.find((item) => item.id === id) ?? null;
 }
 
+function wallItemName(item) {
+    const index = wallItems.findIndex((entry) => entry.id === item.id);
+    return (item.name ?? '').trim() || t('wall.item', { n: index + 1 });
+}
+
+function syncWallLabels() {
+    for (const item of wallItems) {
+        item.label = wallItemName(item);
+        preview.setWallItemLabel(item.id, item.label);
+    }
+}
+
 function wallColor(item) {
     return WALL_COLORS[item.colorIndex % WALL_COLORS.length];
 }
@@ -713,6 +725,8 @@ function makeWallItemFromState() {
     const placement = findWallPlacement(wallItems, result.layout, wallBoardZBase);
     return {
         id,
+        name: '',
+        label: '',
         params,
         result,
         x: placement.x,
@@ -762,10 +776,18 @@ function renderWallPanel() {
                     <button type="button" class="wall-pick" data-wall-pick="${item.id}">
                         <span class="wall-dot"></span>
                         <span class="wall-item-body">
-                            <strong></strong>
+                            <strong class="wall-name-display"><span class="wall-name-text"></span><span class="wall-type-tag"></span></strong>
                             <small></small>
                         </span>
                     </button>
+                    <button type="button" class="wall-rename" data-wall-rename="${item.id}" title="${t('wall.rename')}">
+                        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M11.4 2.3 13.7 4.6 5.5 12.8 2.3 13.7 3.2 10.5Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                    </button>
+                    <div class="wall-rename-box" data-wall-rename-box hidden>
+                        <input type="text" class="wall-name-input" data-wall-name-input="${item.id}" maxlength="40" spellcheck="false" />
+                        <button type="button" class="wall-name-ok" data-wall-name-save="${item.id}" title="${t('wall.renameSave')}" aria-label="${t('wall.renameSave')}">✓</button>
+                        <button type="button" class="wall-name-cancel" data-wall-name-cancel="${item.id}" title="${t('wall.renameCancel')}" aria-label="${t('wall.renameCancel')}">×</button>
+                    </div>
                     <button type="button" class="wall-gear" data-wall-gear="${item.id}" title="${t('advanced.editItem')}" aria-label="${t('advanced.editItem')}">
                         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="5.5" cy="4" r="1.6" fill="currentColor"/><circle cx="10.5" cy="8" r="1.6" fill="currentColor"/><circle cx="6.5" cy="12" r="1.6" fill="currentColor"/></svg>
                     </button>
@@ -779,8 +801,21 @@ function renderWallPanel() {
             const p = item.params;
             row.classList.toggle('is-selected', item.id === selectedWallId);
             row.querySelector('.wall-dot').style.background = wallColor(item);
-            row.querySelector('.wall-item-body strong').innerHTML = `${t('wall.item', { n: index + 1 })}<span>${typeName(p.type)}</span>`;
+            row.querySelector('.wall-name-text').textContent = wallItemName(item);
+            row.querySelector('.wall-type-tag').textContent = typeName(p.type);
             row.querySelector('.wall-item-body small').textContent = `${fmt(p.width, 0)} × ${fmt(p.depth, 0)} × ${fmt(p.itemHeight, 0)} mm`;
+            const renameBtn = row.querySelector('.wall-rename');
+            renameBtn.dataset.wallRename = String(item.id);
+            renameBtn.title = t('wall.rename');
+            renameBtn.setAttribute('aria-label', t('wall.renameAria', { n: index + 1 }));
+            const nameInput = row.querySelector('[data-wall-name-input]');
+            nameInput.dataset.wallNameInput = String(item.id);
+            nameInput.placeholder = t('wall.item', { n: index + 1 });
+            nameInput.setAttribute('aria-label', t('wall.renameAria', { n: index + 1 }));
+            const saveBtn = row.querySelector('[data-wall-name-save]');
+            saveBtn.dataset.wallNameSave = String(item.id);
+            const cancelBtn = row.querySelector('[data-wall-name-cancel]');
+            cancelBtn.dataset.wallNameCancel = String(item.id);
             const del = row.querySelector('.wall-del');
             del.setAttribute('aria-label', t('wall.removeAria', { n: index + 1 }));
             del.title = t('wall.remove');
@@ -800,6 +835,52 @@ function renderWallPanel() {
     els.advancedTitle.textContent = wallMode && selectedIndex >= 0
         ? t('advanced.titleItem', { n: selectedIndex + 1 })
         : t('advanced.titleCurrent');
+}
+
+function closeWallRename(id) {
+    const row = els.wallList.querySelector(`[data-wall-row="${id}"]`);
+    if (!row) return;
+    row.classList.remove('is-renaming');
+    const box = row.querySelector('[data-wall-rename-box]');
+    if (box) box.hidden = true;
+}
+
+function beginWallRename(id) {
+    const item = findWallItem(id);
+    if (!item) return;
+    pickWallItem(id);
+    const row = els.wallList.querySelector(`[data-wall-row="${id}"]`);
+    if (!row) return;
+    row.classList.add('is-renaming');
+    const box = row.querySelector('[data-wall-rename-box]');
+    const input = row.querySelector('[data-wall-name-input]');
+    input.dataset.originalName = item.name ?? '';
+    input.value = item.name || wallItemName(item);
+    box.hidden = false;
+    input.focus();
+    input.select();
+}
+
+function commitWallRename(id, value, { close = true } = {}) {
+    const item = findWallItem(id);
+    if (!item) return;
+    const clean = String(value ?? '').trim().slice(0, 40);
+    if (clean !== (item.name ?? '')) {
+        item.name = clean;
+        syncWallLabels();
+        renderWallPanel();
+        renderCablePanel();
+    }
+    if (close) closeWallRename(id);
+}
+
+function cancelWallRename(id) {
+    const row = els.wallList.querySelector(`[data-wall-row="${id}"]`);
+    const input = row?.querySelector('[data-wall-name-input]');
+    if (input && input.dataset.originalName != null) {
+        commitWallRename(id, input.dataset.originalName, { close: false });
+    }
+    closeWallRename(id);
 }
 
 function selectWallItem(id) {
@@ -846,6 +927,7 @@ function addCurrentItemToWall() {
     Object.assign(state, normalizeParams(state));
     const item = makeWallItemFromState();
     wallItems.push(item);
+    syncWallLabels();
     selectedWallId = item.id;
     Object.assign(state, item.params);
     current = item.result;
@@ -890,6 +972,7 @@ function removeWallItem(id) {
     const index = wallItems.findIndex((item) => item.id === id);
     if (index < 0) return;
     wallItems.splice(index, 1);
+    syncWallLabels();
     preview.removeWallItem(id);
     if (connectStartId === id) connectStartId = null;
     const removedConnections = cableConnections.filter((conn) => conn.a === id || conn.b === id);
@@ -1154,6 +1237,23 @@ function wireEvents() {
     els.wallModeBtn.addEventListener('click', toggleWallMode);
     els.addWallBtn.addEventListener('click', addCurrentItemToWall);
     els.wallList.addEventListener('click', (event) => {
+        const renameBtn = event.target.closest('[data-wall-rename]');
+        if (renameBtn) {
+            beginWallRename(Number(renameBtn.dataset.wallRename));
+            return;
+        }
+        const saveNameBtn = event.target.closest('[data-wall-name-save]');
+        if (saveNameBtn) {
+            const id = Number(saveNameBtn.dataset.wallNameSave);
+            const input = els.wallList.querySelector(`[data-wall-name-input="${id}"]`);
+            commitWallRename(id, input?.value ?? '');
+            return;
+        }
+        const cancelNameBtn = event.target.closest('[data-wall-name-cancel]');
+        if (cancelNameBtn) {
+            cancelWallRename(Number(cancelNameBtn.dataset.wallNameCancel));
+            return;
+        }
         const gearBtn = event.target.closest('[data-wall-gear]');
         if (gearBtn) {
             pickWallItem(Number(gearBtn.dataset.wallGear));
@@ -1173,6 +1273,39 @@ function wireEvents() {
         }
         const pickBtn = event.target.closest('[data-wall-pick]');
         if (pickBtn) pickWallItem(Number(pickBtn.dataset.wallPick));
+    });
+    els.wallList.addEventListener('pointerdown', (event) => {
+        if (event.target.closest('[data-wall-name-save], [data-wall-name-cancel]')) event.preventDefault();
+    });
+    els.wallList.addEventListener('input', (event) => {
+        const input = event.target.closest('[data-wall-name-input]');
+        if (input) commitWallRename(Number(input.dataset.wallNameInput), input.value, { close: false });
+    });
+    els.wallList.addEventListener('focusout', (event) => {
+        const input = event.target.closest('[data-wall-name-input]');
+        if (!input) return;
+        const row = input.closest('.wall-item');
+        if (!row || !row.classList.contains('is-renaming')) return;
+        const id = Number(input.dataset.wallNameInput);
+        const value = input.value;
+        // Escape may blur the input before its keydown arrives; let cancel win first.
+        setTimeout(() => {
+            if (row.classList.contains('is-renaming')) commitWallRename(id, value);
+        }, 0);
+    });
+    els.wallList.addEventListener('keydown', (event) => {
+        const input = event.target.closest('[data-wall-name-input]');
+        if (!input) return;
+        const id = Number(input.dataset.wallNameInput);
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            event.stopPropagation();
+            commitWallRename(id, input.value);
+        } else if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            cancelWallRename(id);
+        }
     });
     els.alignLeftBtn.addEventListener('click', () => alignWall('left'));
     els.alignLevelBtn.addEventListener('click', () => alignWall('level'));
@@ -1201,9 +1334,17 @@ function wireEvents() {
     });
     window.addEventListener('keydown', (event) => {
         if (event.key !== 'Escape') return;
+        const active = document.activeElement;
+        if (active && active.matches?.('[data-wall-name-input]')) {
+            // Escape can blur the input before a bubbling handler runs, so cancel in capture phase.
+            event.preventDefault();
+            event.stopPropagation();
+            cancelWallRename(Number(active.dataset.wallNameInput));
+            return;
+        }
         if (connectMode) cancelConnectMode();
         else if (selectedCableId != null) setSelectedCable(null);
-    });
+    }, true);
 
     preview.setWallHandlers({
         onSelect: (id) => {
@@ -1261,6 +1402,7 @@ function applyLanguage() {
     } else {
         els.vpChip.textContent = itemDimsText(state);
     }
+    syncWallLabels();
     renderWallPanel();
     renderClipDownloads();
     renderCablePanel();
@@ -1293,6 +1435,8 @@ async function boot() {
                     selectedId: selectedWallId,
                     items: wallItems.map((item) => ({
                         id: item.id,
+                        name: item.name,
+                        label: item.label,
                         x: item.x,
                         z: item.z,
                         params: { ...item.params },
@@ -1322,6 +1466,7 @@ async function boot() {
                 clear: clearWall,
                 select: pickWallItem,
                 remove: removeWallItem,
+                rename: (id, name) => commitWallRename(id, name),
             },
             cableActions: {
                 connect: toggleConnectMode,
