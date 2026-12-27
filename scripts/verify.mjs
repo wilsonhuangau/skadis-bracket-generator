@@ -14,6 +14,9 @@ import {
     BOARD, alignWallItems, clampWallPosition, findWallPlacement, isValidWallMount, itemExtents, snapWallMount, wallItemOverlaps,
 } from '../src/wall.js';
 import { rawString, translationKeys } from '../src/i18n.js';
+import {
+    CABLE_CLIP_TYPES, CABLE_COLORS, buildCableClip, exportCableClipMesh, routeCables,
+} from '../src/cable.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const wasmPath = path.resolve(here, '../node_modules/manifold-3d/manifold.wasm');
@@ -247,6 +250,47 @@ for (const key of zhKeys) {
     const placeholders = (s) => [...String(s ?? '').matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(',');
     ok(placeholders(rawString(key, 'zh')) === placeholders(rawString(key, 'en')),
         `placeholders match for ${key}`);
+}
+
+// Cable clips & orthogonal auto-routing
+for (const type of CABLE_CLIP_TYPES) {
+    for (let channels = 1; channels <= 4; channels++) {
+        const clip = buildCableClip({ type, channels, cableDiameter: 4.5 });
+        ok(clip.mesh.components === 1, `cable clip ${type} ${channels}ch: single connected solid`);
+        ok(clip.mesh.volume > 1000, `cable clip ${type} ${channels}ch: positive volume`);
+        ok(clip.mesh.triangles > 12, `cable clip ${type} ${channels}ch: has triangles`);
+        const exported = exportCableClipMesh(clip);
+        ok(Math.abs(exported.bounds.min[2]) < 1e-6, `cable clip ${type} ${channels}ch: sits on bed`);
+        const stl = meshToBinarySTL(exported, 'clip');
+        const facets = new DataView(stl.buffer).getUint32(80, true);
+        ok(stl.length === 84 + facets * 50, `cable clip ${type} ${channels}ch: valid STL length`);
+    }
+}
+{
+    const cableItems = [
+        { id: 1, x: 0, z: 0, params: { ...wallBase.layout.params, cableCount: 2 }, result: wallBase },
+        { id: 2, x: 200, z: 40, params: { ...wallWide.layout.params, cableCount: 3 }, result: wallWide },
+    ];
+    const route = routeCables(cableItems, wallBoardZBase, 'horizontal');
+    ok(route.endpoints.length === 5, 'cable endpoints match per-item cable counts');
+    ok(route.endpoints.every((e, i) => e.colorIndex === (i % CABLE_COLORS.length)), 'each cable gets a distinct color');
+    const mod40 = (v) => ((v % 40) + 40) % 40;
+    const colParity = (x) => ((Math.round(x / 20) % 2) + 2) % 2;
+    const onLattice = (x, z) => Math.abs(mod40(z) - mod40(wallBoardZBase + 20 * colParity(x))) < 1e-6;
+    ok(route.endpoints.every((e) => onLattice(e.x, e.z)), 'cable endpoints sit on real SKÅDIS slot rows');
+    ok(route.edges.length > 0 && route.edges.some((e) => e.count > 1), 'auto-routing merges strands into a shared trunk');
+    ok(route.segments.every((s) => Math.abs(s.a.x - s.b.x) < 1e-6 || Math.abs(s.a.z - s.b.z) < 1e-6),
+        'all cable segments are orthogonal');
+    ok(route.paths.length === route.endpoints.length && route.paths.every((p) => {
+        const ep = route.endpoints.find((e) => e.id === p.endpointId);
+        const first = p.points[0];
+        const last = p.points[p.points.length - 1];
+        return first.x === ep.x && first.z === ep.z && last.x === route.root.x && last.z === route.root.z;
+    }), 'every cable path connects its endpoint to the shared trunk');
+    ok(route.clipAnchors.length > 0 && route.clipAnchors.every((a) => a.type === 'horizontal'),
+        'clip previews match the selected clip type');
+    ok(route.clipAnchors.every((a) => onLattice(a.x, a.z) && onLattice(a.x + 20, a.z + 20)),
+        'horizontal clip spans two diagonally adjacent SKÅDIS slots');
 }
 
 // Summary for humans

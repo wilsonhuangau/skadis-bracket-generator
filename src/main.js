@@ -25,6 +25,9 @@ import {
     wallItemOverlaps,
 } from './wall.js';
 import { detectLanguage, getLanguage, setLanguage, t, translateDocument } from './i18n.js';
+import {
+    CLIP_LIMITS, DEFAULT_CLIP, buildCableClip, exportCableClipMesh, normalizeClip, routeCables,
+} from './cable.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
@@ -84,6 +87,13 @@ const els = {
     alignLevelBtn: $('alignLevelBtn'),
     wallSelection: $('wallSelection'),
     clearWallBtn: $('clearWallBtn'),
+    showCables: $('showCables'),
+    clipTypeRow: $('clipTypeRow'),
+    clipChannels: $('clipChannels'),
+    clipDiameter: $('clipDiameter'),
+    cableStatus: $('cableStatus'),
+    autoRouteBtn: $('autoRouteBtn'),
+    clipDownloadBar: $('clipDownloadBar'),
 };
 
 const preview = createPreview($('viewport'));
@@ -93,6 +103,10 @@ let wallItems = [];
 let selectedWallId = null;
 let nextWallId = 1;
 let wallBoardZBase = null;
+let clipState = normalizeClip();
+let showCables = true;
+let cableRoute = null;
+const clipMeshCache = new Map();
 
 /* ------------------------------------------------------------------ */
 /*  Icons                                                              */
@@ -348,6 +362,86 @@ function handleDownload(mode) {
 }
 
 /* ------------------------------------------------------------------ */
+/*  Cable clips & routing simulation                                    */
+/* ------------------------------------------------------------------ */
+
+function clipKey(p) {
+    return `${p.type}|${p.channels}|${p.cableDiameter}|${p.boardThickness}|${p.slotTolerance}`;
+}
+
+function getClipMesh(override = {}) {
+    const p = normalizeClip({ ...clipState, ...override });
+    const key = clipKey(p);
+    if (!clipMeshCache.has(key)) clipMeshCache.set(key, buildCableClip(p));
+    return clipMeshCache.get(key);
+}
+
+function renderClipDownloads() {
+    const p = clipState;
+    const sub = t('cable.clipSub', {
+        channels: p.channels,
+        diameter: fmt(p.cableDiameter, 1),
+        type: t(p.type === 'horizontal' ? 'cable.horizontal' : 'cable.vertical'),
+    });
+    els.clipDownloadBar.innerHTML = `
+        <button type="button" class="btn-primary" data-clip-dl="current">
+            <span class="btn-icon">${downloadIcon()}</span>
+            <span class="btn-copy">
+                <strong>${t('cable.downloadClip')}</strong>
+                <small>${sub}</small>
+            </span>
+            ${arrowIcon()}
+        </button>
+        <div class="mini-row">
+            <button type="button" class="btn-mini" data-clip-dl="horizontal">${miniIcon()}${t('cable.downloadHorizontal')}</button>
+            <button type="button" class="btn-mini" data-clip-dl="vertical">${miniIcon()}${t('cable.downloadVertical')}</button>
+        </div>
+    `;
+}
+
+function handleClipDownload(mode) {
+    const p = mode === 'current' ? clipState : normalizeClip({ ...clipState, type: mode });
+    const clip = getClipMesh(p);
+    const stl = meshToBinarySTL(exportCableClipMesh(clip), 'SKADIS cable clip');
+    const filename = `skadis-cable-clip-${p.type}-${p.channels}ch-${fmt(p.cableDiameter, 1)}mm.stl`;
+    triggerDownload(stl, filename);
+}
+
+function renderCableStatus() {
+    if (wallItems.length === 0) {
+        els.cableStatus.hidden = true;
+        return;
+    }
+    els.cableStatus.hidden = false;
+    const strands = cableRoute?.endpoints.length ?? 0;
+    const clips = cableRoute?.clipAnchors.length ?? 0;
+    els.cableStatus.innerHTML = !showCables
+        ? t('cable.statusOff')
+        : (strands > 0 && clips === 0
+            ? t('cable.statusNoClips')
+            : t('cable.status', { strands, clips }));
+}
+
+function recomputeCables() {
+    if (wallItems.length === 0) {
+        cableRoute = null;
+        preview.updateCables(null);
+        renderCableStatus();
+        return;
+    }
+    cableRoute = routeCables(wallItems, wallBoardZBase ?? 33, clipState.type);
+    preview.updateCables(showCables ? cableRoute : null);
+    renderCableStatus();
+}
+
+function refreshClipPreview() {
+    preview.setCableVisible(showCables);
+    preview.setCableClipMesh(getClipMesh().mesh);
+    renderClipDownloads();
+    recomputeCables();
+}
+
+/* ------------------------------------------------------------------ */
 /*  Wall simulation                                                     */
 /* ------------------------------------------------------------------ */
 
@@ -423,6 +517,11 @@ function renderWallPanel() {
                             <small></small>
                         </span>
                     </button>
+                    <div class="wall-cables">
+                        <button type="button" class="wall-cable-btn" data-cable-dec="${item.id}">−</button>
+                        <span class="wall-cable-count"></span>
+                        <button type="button" class="wall-cable-btn" data-cable-inc="${item.id}">+</button>
+                    </div>
                     <button type="button" class="wall-gear" data-wall-gear="${item.id}" title="${t('advanced.editItem')}" aria-label="${t('advanced.editItem')}">
                         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="5.5" cy="4" r="1.6" fill="currentColor"/><circle cx="10.5" cy="8" r="1.6" fill="currentColor"/><circle cx="6.5" cy="12" r="1.6" fill="currentColor"/></svg>
                     </button>
@@ -446,6 +545,16 @@ function renderWallPanel() {
             gear.title = t('advanced.editItem');
             gear.setAttribute('aria-label', t('advanced.editItem'));
             gear.dataset.wallGear = String(item.id);
+            const cables = row.querySelector('.wall-cables');
+            row.querySelector('.wall-cable-count').textContent = String(p.cableCount ?? 0);
+            const dec = cables.querySelector('[data-cable-dec]');
+            const inc = cables.querySelector('[data-cable-inc]');
+            dec.dataset.cableDec = String(item.id);
+            inc.dataset.cableInc = String(item.id);
+            dec.title = t('cable.dec');
+            inc.title = t('cable.inc');
+            dec.setAttribute('aria-label', `${t('cable.dec')} ${t('wall.item', { n: index + 1 })}`);
+            inc.setAttribute('aria-label', `${t('cable.inc')} ${t('wall.item', { n: index + 1 })}`);
         });
     } else {
         els.wallList.innerHTML = '';
@@ -457,6 +566,16 @@ function renderWallPanel() {
     els.advancedTitle.textContent = wallMode && selectedIndex >= 0
         ? t('advanced.titleItem', { n: selectedIndex + 1 })
         : t('advanced.titleCurrent');
+}
+
+function adjustWallCableCount(id, delta) {
+    const item = findWallItem(id);
+    if (!item) return;
+    pickWallItem(id);
+    item.params.cableCount = clamp((item.params.cableCount ?? 0) + delta, PARAM_LIMITS.cableCount[0], PARAM_LIMITS.cableCount[1]);
+    state.cableCount = item.params.cableCount;
+    renderWallPanel();
+    recomputeCables();
 }
 
 function selectWallItem(id) {
@@ -487,6 +606,7 @@ function enterWallWithExisting() {
     preview.setWallMode(true);
     const id = findWallItem(selectedWallId) ? selectedWallId : wallItems[wallItems.length - 1].id;
     selectWallItem(id);
+    recomputeCables();
 }
 
 function addCurrentItemToWall() {
@@ -508,6 +628,7 @@ function addCurrentItemToWall() {
     renderSummary(current);
     renderDownloads(current);
     renderWallPanel();
+    recomputeCables();
     els.wallList.scrollTop = els.wallList.scrollHeight;
     scrollToWallCard();
     showToast(wallItems.length === 1 ? t('wall.addedFirst') : t('wall.addedNth', { n: wallItems.length }));
@@ -524,6 +645,7 @@ function exitWallMode() {
     }
     updateWallModeChrome();
     renderWallPanel();
+    recomputeCables();
 }
 
 function removeWallItem(id) {
@@ -539,6 +661,7 @@ function removeWallItem(id) {
         else {
             updateWallModeChrome();
             renderWallPanel();
+            recomputeCables();
         }
         return;
     }
@@ -555,6 +678,7 @@ function removeWallItem(id) {
         preview.setWallSelection(selectedWallId);
         renderWallPanel();
     }
+    recomputeCables();
 }
 
 function clearWall() {
@@ -571,6 +695,7 @@ function clearWall() {
     renderSummary(current);
     renderDownloads(current);
     renderWallPanel();
+    recomputeCables();
     showToast(t('wall.cleared'));
 }
 
@@ -589,6 +714,7 @@ function alignWall(mode) {
         preview.moveWallItem(item.id, item.x, item.z);
     }
     renderWallPanel();
+    recomputeCables();
     showToast(mode === 'left' ? t('wall.alignedLeft') : t('wall.alignedLevel'));
 }
 
@@ -635,6 +761,7 @@ function rebuild({ fit = false } = {}) {
         renderDownloads(result);
         syncDynamicField();
         renderWallPanel();
+        recomputeCables();
     } else {
         preview.update(result, { fit });
         renderSummary(result);
@@ -768,6 +895,16 @@ function wireEvents() {
     els.wallModeBtn.addEventListener('click', toggleWallMode);
     els.addWallBtn.addEventListener('click', addCurrentItemToWall);
     els.wallList.addEventListener('click', (event) => {
+        const decBtn = event.target.closest('[data-cable-dec]');
+        if (decBtn) {
+            adjustWallCableCount(Number(decBtn.dataset.cableDec), -1);
+            return;
+        }
+        const incBtn = event.target.closest('[data-cable-inc]');
+        if (incBtn) {
+            adjustWallCableCount(Number(incBtn.dataset.cableInc), 1);
+            return;
+        }
         const gearBtn = event.target.closest('[data-wall-gear]');
         if (gearBtn) {
             pickWallItem(Number(gearBtn.dataset.wallGear));
@@ -792,6 +929,52 @@ function wireEvents() {
     els.alignLevelBtn.addEventListener('click', () => alignWall('level'));
     els.clearWallBtn.addEventListener('click', clearWall);
 
+    els.showCables.addEventListener('change', (event) => {
+        showCables = event.target.checked;
+        preview.setCableVisible(showCables);
+        recomputeCables();
+    });
+    els.clipTypeRow.addEventListener('click', (event) => {
+        const btn = event.target.closest('[data-clip-type]');
+        if (!btn) return;
+        clipState.type = btn.dataset.clipType;
+        for (const b of els.clipTypeRow.querySelectorAll('[data-clip-type]')) {
+            b.setAttribute('aria-pressed', String(b.dataset.clipType === clipState.type));
+        }
+        refreshClipPreview();
+    });
+    const bindClipNumber = (id, key, [min, max]) => {
+        const input = $(id);
+        input.addEventListener('input', () => {
+            const raw = parseFloat(input.value);
+            if (!Number.isFinite(raw)) return;
+            clipState[key] = clamp(raw, min, max);
+            refreshClipPreview();
+        });
+        input.addEventListener('blur', () => {
+            input.value = key === 'cableDiameter' ? fmt(clipState[key], 1) : String(clipState[key]);
+            refreshClipPreview();
+        });
+        input.addEventListener('keydown', (e) => { if (e.key === 'Enter') input.blur(); });
+    };
+    bindClipNumber('clipChannels', 'channels', CLIP_LIMITS.channels);
+    bindClipNumber('clipDiameter', 'cableDiameter', CLIP_LIMITS.cableDiameter);
+    els.autoRouteBtn.addEventListener('click', () => {
+        if (!wallItems.length) {
+            showToast(t('cable.needItems'));
+            return;
+        }
+        recomputeCables();
+        showToast(t('cable.autoRouted', {
+            strands: cableRoute?.endpoints.length ?? 0,
+            clips: cableRoute?.clipAnchors.length ?? 0,
+        }));
+    });
+    els.clipDownloadBar.addEventListener('click', (event) => {
+        const btn = event.target.closest('[data-clip-dl]');
+        if (btn) handleClipDownload(btn.dataset.clipDl);
+    });
+
     preview.setWallHandlers({
         onSelect: (id) => {
             if (!wallMode) return;
@@ -810,6 +993,7 @@ function wireEvents() {
             item.x = x;
             item.z = z;
             renderWallPanel();
+            recomputeCables();
         },
     });
 
@@ -830,6 +1014,8 @@ function applyLanguage() {
         els.vpChip.textContent = itemDimsText(state);
     }
     renderWallPanel();
+    renderClipDownloads();
+    renderCableStatus();
     if (loadError) {
         els.loading.querySelector('p').textContent = t('loading.error', { message: loadError });
     }
@@ -848,6 +1034,7 @@ async function boot() {
         initKernel(module);
         ready = true;
         els.loading.classList.add('is-hidden');
+        refreshClipPreview();
         rebuild({ fit: true });
         window.__skadis = {
             get state() { return { ...state }; },
@@ -863,6 +1050,9 @@ async function boot() {
                         params: { ...item.params },
                     })),
                 };
+            },
+            get cable() {
+                return { show: showCables, clip: { ...clipState }, route: cableRoute };
             },
             rebuild,
             preview,

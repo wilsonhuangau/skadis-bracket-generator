@@ -20,7 +20,7 @@
 
 ---
 
-SKÅDIS Bracket Generator is a client-only parametric STL generator. Enter an item's **width, depth and height**, pick one of three support styles — **Minimal hooks**, **Twin plates** or **Full shelf** — and download a binary STL ready for your slicer. The **wall simulator** lets you place several items and their generated brackets on one SKÅDIS pegboard, dragging and aligning them onto real hook slots before printing anything.
+SKÅDIS Bracket Generator is a client-only parametric STL generator. Enter an item's **width, depth and height**, pick one of three support styles — **Minimal hooks**, **Twin plates** or **Full shelf** — and download a binary STL ready for your slicer. The **wall simulator** lets you place several items and their generated brackets on one SKÅDIS pegboard, dragging and aligning them onto real hook slots, while the **cable manager** generates two-hole clips and auto-routes multi-strand cables.
 
 Geometry is built locally with [Manifold-3D](https://github.com/elalish/manifold) (WASM) and previewed with [Three.js](https://threejs.org/). Switch between **中文 / English** from the top bar; nothing is uploaded and all computation stays in your browser.
 
@@ -32,9 +32,16 @@ Geometry is built locally with [Manifold-3D](https://github.com/elalish/manifold
 <p align="center">
   <img src="docs/readme/screenshots/en-main.png" width="49%" alt="Main preview">
   <img src="docs/readme/screenshots/en-wall.png" width="49%" alt="Wall simulator">
-  <img src="docs/readme/screenshots/en-slots.png" width="49%" alt="Translucent board and hook alignment">
+  <img src="docs/readme/screenshots/en-cables.png" width="49%" alt="Cable management">
   <img src="docs/readme/screenshots/zh-mobile.png" width="49%" alt="Mobile layout (language can be switched)">
 </p>
+
+<details>
+<summary>Translucent board</summary>
+<p align="center">
+  <img src="docs/readme/screenshots/en-slots.png" width="49%" alt="Translucent board and hook alignment">
+</p>
+</details>
 
 <details>
 <summary>Chinese screenshots</summary>
@@ -55,6 +62,7 @@ Geometry is built locally with [Manifold-3D](https://github.com/elalish/manifold
 - **Live 3D preview**: double-sided alpha-cut pegboard with R8.3 mm corners, translucent board / model toggles, auto-rotate, reset view, and a rounded item preview box scaled to the entered height.
 - **Print-ready orientation**: Minimal hooks are laid on their side (arm width upward, sideways-T and under-shelf triangular rib print flat); Twin plates and Full shelf are upright. Two side pieces default to a two-up layout on one bed.
 - **No built-in supports**: exported STLs contain only part solids; let your slicer generate supports where needed. Visible outer edges have R1.5–2.2 mm fillets, while hook tabs and the reinforcing rib stay crisp for fit and strength.
+- **Cable clips & auto routing**: generate clips snapping into two adjacent holes (staggered left/right or vertical same-column) that hold 1–4 cables of a chosen diameter; simulate right-angle routing between slots, automatically bundling strands along an optimal shared trunk and branching to the nearest devices, each cable in its own color, with clip STL downloads.
 
 ## Support types
 
@@ -75,6 +83,15 @@ Open **Wall simulator** from the viewport toolbar (or the "Add current item to w
 - **Snapped dragging**: drag an item along the board to snap to the nearest legal hook mount; moving to an adjacent staggered column automatically shifts the row by 20 mm. Drag empty space to orbit, scroll to zoom.
 - **Alignment (also snapped)**: **Align left** keeps each item's shelf height and aligns item left edges to the selected item at the nearest legal slot position; **Align level** gives all shelves the same height, shifting x by up to 20 mm when needed to match column parity.
 - **Edit & download**: selecting a wall item loads its parameters into the sidebar; edits rebuild just that item and its download buttons. **Advanced settings are also stored per item** — click the ⚙ button in a row to select that item and open its advanced settings, which affect only that item. Resizing into another item auto-relocates to a free spot; individual items or the whole wall can be cleared.
+
+## Cable management
+
+Sidebar section **04 Cable management** generates two-hole clips and simulates wall cabling:
+
+- **Two-hole clips**: **Left/right adjacent** snaps into two diagonally adjacent holes offset 20×20 mm (the nearest left/right hole on SKÅDIS is staggered); **Up/down adjacent** snaps into two holes 40 mm apart in the same column. Choose 1–4 cables and a cable diameter (2.5–8 mm), then download the STL.
+- **Multiple cables per device**: use the `− / +` stepper in each wall item row to set its cable count (0–6). One device can feed several cables, each with a distinct color.
+- **Right-angle routing & bundling**: cables drop from the device bottom onto the slot lattice and follow 40 mm horizontal/vertical slot steps. Auto-organize uses a greedy rectilinear Steiner tree to merge strands into a shared trunk, then branches to the nearest device endpoints. Shared segments render as parallel colored strands, with clips placed along the trunk in the selected orientation.
+- **Display & export**: toggle cables/clips or re-run auto-organize at any time, and download either the current clip or both orientations separately. If no cable run matches the selected clip orientation, drag an item vertically to create one.
 
 ## Parameters
 
@@ -120,6 +137,12 @@ That is pegboard slot snapping: positions are discrete mounts where all hooks en
 </details>
 
 <details>
+<summary><b>Why are no up/down clips placed?</b></summary>
+
+Up/down clips need a vertical cable run between two holes 40 mm apart in one column. If all devices sit at the same height, the optimal trunk is horizontal and has no vertical segments. Drag a device to a different height and the routes and clips update automatically.
+</details>
+
+<details>
 <summary><b>My full shelf is wider than the build plate.</b></summary>
 
 Full shelf width = item width + 2×0.5 mm clearance + 2×3 mm side walls. Parts over ~250 mm show a build-plate warning in the sidebar; turn off side walls, choose Twin plates or Minimal hooks, or check your printer's bed size.
@@ -137,7 +160,7 @@ npm run preview    # preview docs/
 npm run verify     # Node geometry / STL / wall-snap checks, no browser needed
 ```
 
-`npm run verify` loads the WASM kernel directly and checks 3 types × 5 sizes for volume, single connected solid, hook lattice alignment, print orientation, binary STL structure, item height, and wall placement / snapping / alignment / board bounds. Currently **40550 checks pass**.
+`npm run verify` loads the WASM kernel directly and checks 3 types × 5 sizes for volume, single connected solid, hook lattice alignment, print orientation, binary STL structure, item height, and wall placement / snapping / alignment / board bounds. Currently **40644 checks pass**.
 
 ## Dimension references
 

@@ -54,6 +54,7 @@ export const DEFAULT_PARAMS = Object.freeze({
     width: 160,
     depth: 130,
     itemHeight: 40,
+    cableCount: 2,
     type: 'hooks',
     hookWidth: 20,
     plateWidth: 32,
@@ -71,6 +72,7 @@ export const PARAM_LIMITS = Object.freeze({
     width: [40, 320],
     depth: [40, 240],
     itemHeight: [15, 300],
+    cableCount: [0, 6],
     hookWidth: [12, 40],
     plateWidth: [18, 60],
     plateThickness: [3, 10],
@@ -369,6 +371,8 @@ function addHook(solids, layout, column, hookZ) {
     ));
     void boardT; void ts;
 }
+
+export { sharpBox, box as roundedBox, extrudeYZ };
 
 function makeSectionSolid(layout, section) {
     const { Manifold } = kernel();

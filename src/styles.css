@@ -446,6 +446,63 @@ button { -webkit-tap-highlight-color: transparent; }
 }
 .wall-clear:hover { color: #b3402e; }
 
+/* ---------- Cable simulation ---------- */
+.cable-block { margin-top: 11px; }
+.cable-label { display: block; font-size: 11px; color: #63717f; margin-bottom: 6px; }
+.segmented { display: flex; gap: 6px; }
+.seg-btn {
+    flex: 1;
+    height: 32px;
+    border-radius: 9px;
+    border: 1px solid var(--line-strong);
+    background: var(--surface-2);
+    color: #465666;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.14s;
+}
+.seg-btn:hover { border-color: var(--blue-line); color: var(--blue); }
+.seg-btn[aria-pressed="true"] { background: var(--blue); border-color: var(--blue); color: #fff; }
+.cable-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-top: 10px; }
+.cable-fields .field-small .input-wrap { height: 36px; }
+.cable-status {
+    margin-top: 10px;
+    padding: 7px 9px;
+    border-radius: 9px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    font-size: 10.5px;
+    color: #557089;
+    line-height: 1.5;
+}
+.cable-status b { color: #1f5a87; font-weight: 650; }
+.cable-actions { margin-top: 8px; }
+.cable-download { padding: 8px 0 0; background: none; gap: 6px; }
+.cable-download .btn-primary { padding: 9px 12px; }
+.cable-download .btn-icon { width: 28px; height: 28px; }
+.cable-download .btn-copy strong { font-size: 12.5px; }
+.wall-cables {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    border-left: 1px solid var(--line);
+    padding: 0 3px;
+}
+.wall-cable-btn {
+    width: 20px;
+    height: 100%;
+    border: none;
+    background: transparent;
+    color: #7a8895;
+    font-size: 14px;
+    line-height: 1;
+    cursor: pointer;
+}
+.wall-cable-btn:hover { color: var(--blue); background: #f5faff; }
+.wall-cable-count { font-size: 10.5px; color: #435466; min-width: 15px; text-align: center; font-variant-numeric: tabular-nums; }
+
 /* ---------- Summary ---------- */
 .summary {
     background: linear-gradient(155deg, #f6faff 0%, #ecf4fc 100%);
@@ -528,7 +585,7 @@ button { -webkit-tap-highlight-color: transparent; }
 }
 .btn-primary:hover { filter: brightness(1.04); box-shadow: 0 10px 22px rgba(0, 88, 163, 0.28); }
 .btn-primary:active { transform: translateY(1px); }
-.btn-primary:focus-visible, .btn-mini:focus-visible, .preset:focus-visible, .type-card:focus-visible, .vp-btn:focus-visible, .wall-pick:focus-visible, .wall-del:focus-visible, .wall-gear:focus-visible, .wall-add-btn:focus-visible, .wall-clear:focus-visible, .lang-btn:focus-visible {
+.btn-primary:focus-visible, .btn-mini:focus-visible, .preset:focus-visible, .type-card:focus-visible, .vp-btn:focus-visible, .wall-pick:focus-visible, .wall-del:focus-visible, .wall-gear:focus-visible, .wall-cable-btn:focus-visible, .seg-btn:focus-visible, .wall-add-btn:focus-visible, .wall-clear:focus-visible, .lang-btn:focus-visible {
     outline: 3px solid rgba(0, 88, 163, 0.35);
     outline-offset: 2px;
 }

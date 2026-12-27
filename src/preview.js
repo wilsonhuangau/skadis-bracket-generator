@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { BOARD, WALL_COLORS, snapWallMount } from './wall.js';
+import { CABLE_COLORS } from './cable.js';
 
 const CANVAS_PX_PER_MM = 2;
 
@@ -131,6 +132,78 @@ export function createPreview(container) {
     let wallBoardZBase = null;
     let selectedWallId = null;
 
+    // --- Cable simulation ---
+    const cableRoot = new THREE.Group();
+    cableRoot.visible = false;
+    scene.add(cableRoot);
+    const clipMaterial = new THREE.MeshStandardMaterial({
+        color: 0x1e9e8b,
+        roughness: 0.38,
+        metalness: 0.05,
+    });
+    const cableMaterials = new Map();
+    let clipGeometry = null;
+    let cableVisible = false;
+
+    function cableMaterial(index) {
+        if (!cableMaterials.has(index)) {
+            cableMaterials.set(index, new THREE.MeshStandardMaterial({
+                color: new THREE.Color(CABLE_COLORS[index % CABLE_COLORS.length]),
+                emissive: new THREE.Color(CABLE_COLORS[index % CABLE_COLORS.length]),
+                emissiveIntensity: 0.14,
+                roughness: 0.3,
+                metalness: 0.04,
+            }));
+        }
+        return cableMaterials.get(index);
+    }
+
+    function setCableClipMesh(mesh) {
+        disposeGroup(cableRoot, clipGeometry);
+        if (clipGeometry) clipGeometry.dispose();
+        clipGeometry = mesh ? meshToGeometry(mesh, 0) : null;
+    }
+
+    function addCableSegment(a, b, radius, material) {
+        const dir = new THREE.Vector3().subVectors(b, a);
+        const len = dir.length();
+        if (len < 1e-6) return;
+        const cylinder = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, len, 8), material);
+        cylinder.position.copy(a).addScaledVector(dir, 0.5);
+        cylinder.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+        cableRoot.add(cylinder);
+        for (const p of [a, b]) {
+            const joint = new THREE.Mesh(new THREE.SphereGeometry(radius, 8, 6), material);
+            joint.position.copy(p);
+            cableRoot.add(joint);
+        }
+    }
+
+    function updateCables(route) {
+        disposeGroup(cableRoot, clipGeometry);
+        cableRoot.visible = wallMode && cableVisible && Boolean(route);
+        if (!cableRoot.visible) return;
+        const y = -9; // design y = 9 mm out from board front, through clip loops
+        for (const seg of route.segments) {
+            const a = new THREE.Vector3(seg.a.x, seg.a.z, y);
+            const b = new THREE.Vector3(seg.b.x, seg.b.z, y);
+            addCableSegment(a, b, seg.shared ? 1.45 : 2.0, cableMaterial(seg.colorIndex));
+        }
+        if (clipGeometry) {
+            for (const anchor of route.clipAnchors) {
+                const mesh = new THREE.Mesh(clipGeometry, clipMaterial);
+                mesh.position.set(anchor.x, anchor.z, 0);
+                mesh.castShadow = true;
+                cableRoot.add(mesh);
+            }
+        }
+    }
+
+    function setCableVisible(enabled) {
+        cableVisible = Boolean(enabled);
+        cableRoot.visible = wallMode && cableVisible;
+    }
+
     let lastZBase = null;
     let currentLayout = null;
     let userHasOrbited = false;
@@ -161,6 +234,11 @@ export function createPreview(container) {
         bracketMaterial.depthWrite = !modelTransparent;
         bracketMaterial.side = modelTransparent ? THREE.DoubleSide : THREE.FrontSide;
         bracketMaterial.needsUpdate = true;
+        clipMaterial.transparent = modelTransparent;
+        clipMaterial.opacity = modelTransparent ? 0.32 : 1;
+        clipMaterial.depthWrite = !modelTransparent;
+        clipMaterial.side = modelTransparent ? THREE.DoubleSide : THREE.FrontSide;
+        clipMaterial.needsUpdate = true;
     }
 
     function drawBoard(zBase) {
@@ -248,10 +326,10 @@ export function createPreview(container) {
         lastZBase = zBase;
     }
 
-    function disposeGroup(group) {
+    function disposeGroup(group, skipGeometry = null) {
         for (const child of [...group.children]) {
             group.remove(child);
-            if (child.geometry) child.geometry.dispose();
+            if (child.geometry && child.geometry !== skipGeometry) child.geometry.dispose();
         }
     }
 
@@ -454,6 +532,7 @@ export function createPreview(container) {
     function setWallMode(enabled) {
         wallMode = Boolean(enabled);
         wallRoot.visible = wallMode;
+        cableRoot.visible = wallMode && cableVisible;
         bracketGroup.visible = !wallMode;
         itemGroup.visible = !wallMode;
         if (wallMode) {
@@ -649,6 +728,9 @@ export function createPreview(container) {
         setModelTransparent,
         setWallMode,
         setWallBoardZBase,
+        setCableClipMesh,
+        setCableVisible,
+        updateCables,
         upsertWallItem,
         removeWallItem,
         clearWallItems,
