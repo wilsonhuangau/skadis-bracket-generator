@@ -160,14 +160,18 @@ const zGridClamp = (z, zBase) => {
     return zBase + 20 * k;
 };
 
-/** User-editable bend point: kept inside the board, rounded to 1 mm, otherwise free. */
-export function normalizeWaypoint(x, z) {
+/** Snap a bend point onto the 20 mm cable routing grid (between columns / on lane rows). */
+export function normalizeWaypoint(x, z, boardZBase = 33) {
+    const zBase = Number.isFinite(boardZBase) ? Number(boardZBase) : 33;
     const nx = Number.isFinite(Number(x)) ? Number(x) : 0;
     const nz = Number.isFinite(Number(z)) ? Number(z) : 0;
-    return {
-        x: Math.round(clamp(nx, xBoardMin(), xBoardMax())),
-        z: Math.round(clamp(nz, zBoardMin(), zBoardMax())),
-    };
+    const iMin = Math.ceil((xBoardMin() - 10) / 20 - EPS);
+    const iMax = Math.floor((xBoardMax() - 10) / 20 + EPS);
+    const kMin = Math.ceil((zBoardMin() - zBase) / 20 - EPS);
+    const kMax = Math.floor((zBoardMax() - zBase) / 20 + EPS);
+    const i = clamp(Math.round((nx - 10) / 20), iMin, iMax);
+    const k = clamp(Math.round((nz - zBase) / 20), kMin, kMax);
+    return { x: 10 + 20 * i, z: zBase + 20 * k };
 }
 
 /** Horizontal lane just below a device, on the row where up/down clips can straddle it. */
@@ -190,7 +194,7 @@ export function buildConnectionPath(connection, wallItems, boardZBase = 33) {
     const b = byId.get(connection.b);
     if (!a || !b) return null;
 
-    const waypoints = (connection.waypoints ?? []).map((w) => normalizeWaypoint(w.x, w.z));
+    const waypoints = (connection.waypoints ?? []).map((w) => normalizeWaypoint(w.x, w.z, zBase));
     const start = { x: a.x, z: a.z };
     const laneA = { x: a.x, z: laneZBelow(a.z, zBase) };
     const laneB = { x: b.x, z: laneZBelow(b.z, zBase) };
@@ -276,7 +280,7 @@ export function distanceToPolyline(px, pz, points) {
 /** Insert a snapped bend point at the position along the existing route closest to the click. */
 export function insertConnectionWaypoint(connection, wallItems, boardZBase, x, z) {
     const zBase = Number.isFinite(boardZBase) ? boardZBase : 33;
-    const waypoint = normalizeWaypoint(x, z);
+    const waypoint = normalizeWaypoint(x, z, zBase);
     const existing = [...(connection.waypoints ?? [])];
     let bestIndex = existing.length;
     let bestScore = Infinity;

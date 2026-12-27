@@ -93,6 +93,7 @@ const els = {
     clearCablesBtn: $('clearCablesBtn'),
     cableStatus: $('cableStatus'),
     cableList: $('cableList'),
+    resetRoutingBtn: $('resetRoutingBtn'),
     cableHint: $('cableHint'),
     clipDownloadBar: $('clipDownloadBar'),
 };
@@ -447,15 +448,16 @@ function renderCableStatus() {
         });
     }
     const selected = findConnection(selectedCableId);
+    const totalBends = cableConnections.reduce((sum, conn) => sum + (conn.waypoints?.length ?? 0), 0);
+    els.resetRoutingBtn.hidden = !has;
+    els.resetRoutingBtn.disabled = totalBends === 0;
+    els.resetRoutingBtn.title = t('cable.resetRoutingTitle');
     if (selected && !connectMode) {
         els.cableHint.hidden = false;
-        const canClear = (selected.waypoints?.length ?? 0) > 0;
-        els.cableHint.innerHTML = `<span>${t('cable.selectedHint')}</span>${canClear
-            ? `<button type="button" class="cable-hint-btn" data-clear-waypoints>${t('cable.clearWaypoints')}</button>`
-            : ''}`;
+        els.cableHint.textContent = t('cable.selectedHint');
     } else {
         els.cableHint.hidden = true;
-        els.cableHint.innerHTML = '';
+        els.cableHint.textContent = '';
     }
 }
 
@@ -659,7 +661,7 @@ function handleWaypointMove(id, index, x, z) {
         selectedCableId = id;
         preview.setCableSelection(id);
     }
-    const point = normalizeWaypoint(x, z);
+    const point = normalizeWaypoint(x, z, wallBoardZBase ?? 33);
     conn.waypoints[index] = point;
     recomputeCables();
 }
@@ -672,12 +674,20 @@ function removeWaypoint(id, index) {
     renderCablePanel();
 }
 
-function clearSelectedWaypoints() {
-    const conn = findConnection(selectedCableId);
-    if (!conn || !conn.waypoints.length) return;
-    conn.waypoints = [];
+function resetAutoRouting() {
+    const selected = findConnection(selectedCableId);
+    const targets = selected?.waypoints?.length
+        ? [selected]
+        : cableConnections.filter((conn) => conn.waypoints?.length);
+    let removed = 0;
+    for (const conn of targets) {
+        removed += conn.waypoints.length;
+        conn.waypoints = [];
+    }
+    if (!removed) return;
     recomputeCables();
     renderCablePanel();
+    showToast(t('cable.autoReset'));
 }
 
 /* ------------------------------------------------------------------ */
@@ -1233,9 +1243,7 @@ function wireEvents() {
         onWaypointEnd: () => renderCablePanel(),
         onWaypointRemove: (id, index) => removeWaypoint(id, index),
     });
-    els.cableHint.addEventListener('click', (event) => {
-        if (event.target.closest('[data-clear-waypoints]')) clearSelectedWaypoints();
-    });
+    els.resetRoutingBtn.addEventListener('click', resetAutoRouting);
 
     els.langToggle.addEventListener('click', () => {
         setLanguage(getLanguage() === 'zh' ? 'en' : 'zh');
@@ -1337,7 +1345,7 @@ async function boot() {
                 clear: clearConnections,
                 addWaypoint: handleCableBoardClick,
                 removeWaypoint,
-                clearWaypoints: clearSelectedWaypoints,
+                resetRouting: resetAutoRouting,
                 cancelConnect: cancelConnectMode,
             },
         };

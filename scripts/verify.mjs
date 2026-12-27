@@ -280,8 +280,11 @@ for (const type of CABLE_CLIP_TYPES) {
     ok(empty.connections.length === 0 && empty.segments.length === 0,
         'no cables are created by default');
 
-    const waypoint = normalizeWaypoint(83, 67);
-    ok(waypoint.x === 83 && waypoint.z === 67, 'bend points keep free 1 mm coordinates (no forced grid snap)');
+    const waypoint = normalizeWaypoint(83, 67, zBase);
+    ok(waypoint.x === 90 && waypoint.z === 73, 'dragging/adding bends snaps to the 20 mm routing grid');
+    const onGrid = (p) => Math.abs((p.x - 10) / 20 - Math.round((p.x - 10) / 20)) < 1e-6
+        && Math.abs((p.z - zBase) / 20 - Math.round((p.z - zBase) / 20)) < 1e-6;
+    ok(onGrid(waypoint), 'snapped bend point lies on the x=10+20i, z=zBase+20k lattice');
     const conn = { id: 1, a: 1, b: 2, colorIndex: 0, waypoints: [waypoint] };
     const route = routeConnections([conn], cableItems, zBase);
     ok(route.connections.length === 1, 'one user-created connection yields one cable');
@@ -306,11 +309,12 @@ for (const type of CABLE_CLIP_TYPES) {
         'each connection has its own color');
 
     const inserted = insertConnectionWaypoint({ id: 1, a: 1, b: 2, waypoints: [] }, cableItems, zBase, 80, -7);
-    ok(inserted.waypoints.length === 1 && inserted.waypoint.x === 80 && inserted.waypoint.z === -7,
-        'clicking the cable inserts a free bend point at the clicked coordinate');
+    ok(inserted.waypoints.length === 1 && inserted.waypoint.x === 90 && inserted.waypoint.z === -7
+        && onGrid(inserted.waypoint),
+        'clicking the cable inserts a snapped bend point on the routing grid');
     const withBend = routeConnections([{ id: 1, a: 1, b: 2, waypoints: inserted.waypoints }], cableItems, zBase);
     ok(withBend.connections[0].waypoints.length === 1
-        && withBend.connections[0].points.some((p) => p.x === 80 && p.z === -7),
+        && withBend.connections[0].points.some((p) => p.x === inserted.waypoint.x && p.z === inserted.waypoint.z),
         'inserted bend point splits/reroutes the orthogonal line');
     ok(CABLE_COLORS.length >= 8, 'enough distinct cable colors are available');
 }

@@ -794,8 +794,8 @@ export function createPreview(container) {
             event.preventDefault();
             updateRay(event);
             if (!raycaster.ray.intersectPlane(waypointPlane, dragPoint)) return;
-            const free = normalizeWaypoint(dragPoint.x, dragPoint.y);
-            cableHandlers.onWaypointMove?.(waypointDrag.cableId, waypointDrag.index, free.x, free.z);
+            const snapped = normalizeWaypoint(dragPoint.x, dragPoint.y, wallBoardZBase ?? 33);
+            cableHandlers.onWaypointMove?.(waypointDrag.cableId, waypointDrag.index, snapped.x, snapped.z);
             return;
         }
         if (dragState.active) {

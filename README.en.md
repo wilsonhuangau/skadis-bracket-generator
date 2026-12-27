@@ -62,7 +62,7 @@ Geometry is built locally with [Manifold-3D](https://github.com/elalish/manifold
 - **Live 3D preview**: double-sided alpha-cut pegboard with R8.3 mm corners, translucent board / model toggles, auto-rotate, reset view, and a rounded item preview box scaled to the entered height.
 - **Print-ready orientation**: Minimal hooks are laid on their side (arm width upward, sideways-T and under-shelf triangular rib print flat); Twin plates and Full shelf are upright. Two side pieces default to a two-up layout on one bed.
 - **No built-in supports**: exported STLs contain only part solids; let your slicer generate supports where needed. Visible outer edges have R1.5–2.2 mm fillets, while hook tabs and the reinforcing rib stay crisp for fit and strength.
-- **Flowchart links & free polyline editing**: no cables by default; click **Connect two devices**, then pick two devices to draw a right-angle cable, each with its own color. Select a cable and drag directly on it to pull out a bend, click the cable or board to insert a bend, drag yellow dots freely (1 mm precision, no forced hole-grid snap) to reroute around items, right-click a dot to remove it, or clear all bends. The wall preview shows cables only (no clip arcs); both semi-ring clip STLs remain downloadable as optional flat-print files.
+- **Flowchart links & snap-aligned polylines**: no cables by default; click **Connect two devices**, then pick two devices to draw a right-angle cable, each with its own color. Select a cable and drag directly on it to pull out a bend, click the cable or board to insert a bend, drag yellow dots to snap onto the 20 mm routing grid; right-click a dot to remove it, or use **Reset auto routing** to restore the automatic path. The wall preview shows cables only (no clip arcs); both semi-ring clip STLs remain downloadable as optional flat-print files.
 
 ## Support types
 
@@ -89,11 +89,12 @@ Open **Wall simulator** from the viewport toolbar (or the "Add current item to w
 Sidebar section **04 Cable management** provides flowchart-style device links, freely adjustable polylines, and optional semi-ring clip STL downloads:
 
 - **No cables by default**: there is no per-device cable count anymore. Click **Connect two devices** to enter connect mode, click one device (highlighted as the start), then click another to create one cable. Every cable gets its own color.
-- **Free polyline interaction**: each cable drops vertically from its device bottom to the nearest 20 mm horizontal lane, then keeps horizontal/vertical right-angle turns. With a cable selected:
+- **Snap-aligned polyline interaction**: each cable drops vertically from its device bottom to the nearest 20 mm horizontal lane, then keeps horizontal/vertical right-angle turns. With a cable selected:
   - **Drag directly on the cable**: inserts a bend under the pointer and pulls it out in one gesture;
   - **Click the cable or an empty board spot**: inserts a new bend point there, then drag the yellow dot to adjust;
-  - **Free coordinates**: bends are only rounded to 1 mm and clamped to the board — no forced slot-grid snapping — so you can route freely around items;
-  - **Right-click a dot** to remove one bend, or click **Clear bends** in the hint bar to remove them all; press Esc or click the list row to deselect.
+  - **Snapping**: bend points snap to the 20 mm routing grid (`x = 10 + 20i`, `z = board phase + 20k`) while dragging, keeping cables aligned with the pegboard;
+  - **Right-click a dot** to remove one bend;
+  - **Reset auto routing**: click **↺ Reset auto routing** to remove bends and restore the automatic right-angle route (selected cable first, otherwise all cables); press Esc or click the list row to deselect.
 - **Cables only in preview**: the wall view renders colored right-angle cables only, with no clip arcs; status counts cables and bend points only.
 - **Optional clip STLs**: both **left/right holes semi-ring** and **up/down holes semi-ring** STLs remain downloadable flat-ready for printing, but are not drawn in wall preview.
 - **Display & cleanup**: toggle **Show cables** at any time; select or delete individual cables, clear all links, and removing a device also removes its attached cables.
@@ -150,7 +151,7 @@ The wall preview now shows cables only so the polyline stays easy to edit. The t
 <details>
 <summary><b>How do I adjust an existing cable?</b></summary>
 
-Click the cable once to select it, then press and drag anywhere on the cable to insert and pull out a new bend. You can also click the cable or empty board to add a bend, then drag yellow dots freely (1 mm coordinates, no hole-grid snapping). Right-click a dot to remove it, or press Esc to deselect.
+Click the cable once to select it, then press and drag anywhere on the cable to insert and pull out a new bend. You can also click the cable or empty board to add a bend, then drag yellow dots — bends snap to the 20 mm routing grid. Right-click a dot to remove it, click **Reset auto routing** to restore the automatic path, or press Esc to deselect.
 </details>
 
 <details>
@@ -171,7 +172,7 @@ npm run preview    # preview docs/
 npm run verify     # Node geometry / STL / wall-snap checks, no browser needed
 ```
 
-`npm run verify` loads the WASM kernel directly and checks 3 types × 5 sizes for volume, single connected solid, hook lattice alignment, print orientation, binary STL structure, item height, wall placement / snapping / alignment / board bounds, plus both semi-ring clip STLs (single solid, flat orientation, STL), empty-by-default cables, click-created links, right-angle paths, free-coordinate bend insertion and cables-only preview data (no clip arcs). Currently **40639 checks pass**.
+`npm run verify` loads the WASM kernel directly and checks 3 types × 5 sizes for volume, single connected solid, hook lattice alignment, print orientation, binary STL structure, item height, wall placement / snapping / alignment / board bounds, plus both semi-ring clip STLs (single solid, flat orientation, STL), empty-by-default cables, click-created links, right-angle paths, snap-grid bend insertion and cables-only preview data (no clip arcs). Currently **40644 checks pass**.
 
 ## Dimension references
 

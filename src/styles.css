@@ -530,6 +530,22 @@ button { -webkit-tap-highlight-color: transparent; }
     cursor: pointer;
 }
 .cable-del:hover { color: #b3402e; background: #fff3f0; }
+.cable-reset-btn {
+    margin-top: 8px;
+    width: 100%;
+    height: 32px;
+    border-radius: 9px;
+    border: 1px solid var(--line-strong);
+    background: var(--surface-2);
+    color: #2f6a8f;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: border-color 0.14s, background 0.14s;
+}
+.cable-reset-btn:hover:not(:disabled) { border-color: var(--blue-line); background: #f2f9fe; color: var(--blue); }
+.cable-reset-btn:disabled { opacity: 0.48; cursor: not-allowed; }
+.cable-reset-btn[hidden] { display: none; }
 .cable-hint {
     margin-top: 7px;
     padding: 6px 9px;
@@ -539,27 +555,8 @@ button { -webkit-tap-highlight-color: transparent; }
     color: #745d2d;
     font-size: 10.5px;
     line-height: 1.5;
-    display: flex;
-    align-items: flex-start;
-    gap: 8px;
 }
 .cable-hint[hidden] { display: none; }
-.cable-hint > span { flex: 1; min-width: 0; }
-.cable-hint-btn {
-    flex: none;
-    align-self: center;
-    padding: 3px 7px;
-    border-radius: 7px;
-    border: 1px solid #e2c98f;
-    background: #fffdf6;
-    color: #7a5a28;
-    font-size: 10px;
-    font-weight: 600;
-    cursor: pointer;
-    white-space: nowrap;
-}
-.cable-hint-btn:hover { background: #fff2d2; border-color: #d3b068; }
-.cable-hint-btn:focus-visible { outline: 3px solid rgba(163, 113, 0, 0.28); outline-offset: 1px; }
 .clip-download-bar { display: flex; flex-direction: column; gap: 6px; }
 .clip-download-btn {
     display: flex;
@@ -677,7 +674,7 @@ button { -webkit-tap-highlight-color: transparent; }
 }
 .btn-primary:hover { filter: brightness(1.04); box-shadow: 0 10px 22px rgba(0, 88, 163, 0.28); }
 .btn-primary:active { transform: translateY(1px); }
-.btn-primary:focus-visible, .btn-mini:focus-visible, .preset:focus-visible, .type-card:focus-visible, .vp-btn:focus-visible, .wall-pick:focus-visible, .wall-del:focus-visible, .wall-gear:focus-visible, .cable-pick:focus-visible, .cable-del:focus-visible, .clip-download-btn:focus-visible, .wall-add-btn:focus-visible, .wall-clear:focus-visible, .lang-btn:focus-visible {
+.btn-primary:focus-visible, .btn-mini:focus-visible, .preset:focus-visible, .type-card:focus-visible, .vp-btn:focus-visible, .wall-pick:focus-visible, .wall-del:focus-visible, .wall-gear:focus-visible, .cable-pick:focus-visible, .cable-del:focus-visible, .clip-download-btn:focus-visible, .cable-reset-btn:focus-visible, .wall-add-btn:focus-visible, .wall-clear:focus-visible, .lang-btn:focus-visible {
     outline: 3px solid rgba(0, 88, 163, 0.35);
     outline-offset: 2px;
 }
