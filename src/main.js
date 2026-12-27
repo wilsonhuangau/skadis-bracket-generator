@@ -69,6 +69,7 @@ const els = {
     toast: $('toast'),
     armWidthField: $('armWidthField'),
     armWidthLabel: $('armWidthLabel'),
+    advancedTitle: $('advancedTitle'),
     sideWallsLabel: $('sideWallsLabel'),
     sideWallsToggle: $('sideWallsToggle'),
     wallModeBtn: $('wallModeBtn'),
@@ -422,6 +423,9 @@ function renderWallPanel() {
                             <small></small>
                         </span>
                     </button>
+                    <button type="button" class="wall-gear" data-wall-gear="${item.id}" title="${t('advanced.editItem')}" aria-label="${t('advanced.editItem')}">
+                        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="5.5" cy="4" r="1.6" fill="currentColor"/><circle cx="10.5" cy="8" r="1.6" fill="currentColor"/><circle cx="6.5" cy="12" r="1.6" fill="currentColor"/></svg>
+                    </button>
                     <button type="button" class="wall-del" data-wall-del="${item.id}" title="${t('wall.remove')}">×</button>
                 </div>`).join('');
             els.wallList.dataset.structure = structure;
@@ -438,6 +442,10 @@ function renderWallPanel() {
             del.setAttribute('aria-label', t('wall.removeAria', { n: index + 1 }));
             del.title = t('wall.remove');
             del.dataset.wallDel = String(item.id);
+            const gear = row.querySelector('.wall-gear');
+            gear.title = t('advanced.editItem');
+            gear.setAttribute('aria-label', t('advanced.editItem'));
+            gear.dataset.wallGear = String(item.id);
         });
     } else {
         els.wallList.innerHTML = '';
@@ -445,6 +453,10 @@ function renderWallPanel() {
     }
     updateWallSelectionMeta();
     updateWallModeChrome();
+    const selectedIndex = wallItems.findIndex((item) => item.id === selectedWallId);
+    els.advancedTitle.textContent = wallMode && selectedIndex >= 0
+        ? t('advanced.titleItem', { n: selectedIndex + 1 })
+        : t('advanced.titleCurrent');
 }
 
 function selectWallItem(id) {
@@ -756,6 +768,18 @@ function wireEvents() {
     els.wallModeBtn.addEventListener('click', toggleWallMode);
     els.addWallBtn.addEventListener('click', addCurrentItemToWall);
     els.wallList.addEventListener('click', (event) => {
+        const gearBtn = event.target.closest('[data-wall-gear]');
+        if (gearBtn) {
+            pickWallItem(Number(gearBtn.dataset.wallGear));
+            const details = $('advanced');
+            details.open = true;
+            const scroller = els.wallCard.closest('.panel-scroll');
+            if (scroller) {
+                const top = details.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 10;
+                scroller.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+            }
+            return;
+        }
         const removeBtn = event.target.closest('[data-wall-del]');
         if (removeBtn) {
             removeWallItem(Number(removeBtn.dataset.wallDel));

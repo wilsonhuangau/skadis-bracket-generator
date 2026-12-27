@@ -375,6 +375,20 @@ button { -webkit-tap-highlight-color: transparent; }
 .wall-item-body strong { font-size: 11.5px; font-weight: 650; color: #314050; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wall-item-body strong span { margin-left: 4px; font-size: 10px; font-weight: 550; color: var(--blue); }
 .wall-item-body small { font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wall-gear {
+    flex: none;
+    width: 30px;
+    border: none;
+    border-left: 1px solid var(--line);
+    background: transparent;
+    color: #9a9388;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    transition: color 0.14s, background 0.14s;
+}
+.wall-gear svg { width: 15px; height: 15px; }
+.wall-gear:hover { color: var(--blue); background: #f5faff; }
 .wall-del {
     flex: none;
     width: 30px;
@@ -514,7 +528,7 @@ button { -webkit-tap-highlight-color: transparent; }
 }
 .btn-primary:hover { filter: brightness(1.04); box-shadow: 0 10px 22px rgba(0, 88, 163, 0.28); }
 .btn-primary:active { transform: translateY(1px); }
-.btn-primary:focus-visible, .btn-mini:focus-visible, .preset:focus-visible, .type-card:focus-visible, .vp-btn:focus-visible, .wall-pick:focus-visible, .wall-del:focus-visible, .wall-add-btn:focus-visible, .wall-clear:focus-visible, .lang-btn:focus-visible {
+.btn-primary:focus-visible, .btn-mini:focus-visible, .preset:focus-visible, .type-card:focus-visible, .vp-btn:focus-visible, .wall-pick:focus-visible, .wall-del:focus-visible, .wall-gear:focus-visible, .wall-add-btn:focus-visible, .wall-clear:focus-visible, .lang-btn:focus-visible {
     outline: 3px solid rgba(0, 88, 163, 0.35);
     outline-offset: 2px;
 }

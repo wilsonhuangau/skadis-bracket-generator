@@ -74,7 +74,7 @@ Open **Wall simulator** from the viewport toolbar (or the "Add current item to w
 - **Hooks always on slots**: every wall position snaps to the SKÅDIS lattice (`x` on 20 mm columns, `z` on the parity-matched 40 mm row phase). Auto-placement, dragging, resizing and alignment all keep every hook in a real slot.
 - **Snapped dragging**: drag an item along the board to snap to the nearest legal hook mount; moving to an adjacent staggered column automatically shifts the row by 20 mm. Drag empty space to orbit, scroll to zoom.
 - **Alignment (also snapped)**: **Align left** keeps each item's shelf height and aligns item left edges to the selected item at the nearest legal slot position; **Align level** gives all shelves the same height, shifting x by up to 20 mm when needed to match column parity.
-- **Edit & download**: selecting a wall item loads its parameters into the sidebar; edits rebuild just that item and its download buttons. Resizing into another item auto-relocates to a free spot; individual items or the whole wall can be cleared.
+- **Edit & download**: selecting a wall item loads its parameters into the sidebar; edits rebuild just that item and its download buttons. **Advanced settings are also stored per item** — click the ⚙ button in a row to select that item and open its advanced settings, which affect only that item. Resizing into another item auto-relocates to a free spot; individual items or the whole wall can be cleared.
 
 ## Parameters
 
@@ -137,7 +137,7 @@ npm run preview    # preview docs/
 npm run verify     # Node geometry / STL / wall-snap checks, no browser needed
 ```
 
-`npm run verify` loads the WASM kernel directly and checks 3 types × 5 sizes for volume, single connected solid, hook lattice alignment, print orientation, binary STL structure, item height, and wall placement / snapping / alignment / board bounds. Currently **40546 checks pass**.
+`npm run verify` loads the WASM kernel directly and checks 3 types × 5 sizes for volume, single connected solid, hook lattice alignment, print orientation, binary STL structure, item height, and wall placement / snapping / alignment / board bounds. Currently **40550 checks pass**.
 
 ## Dimension references
 
