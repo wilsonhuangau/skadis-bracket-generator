@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { BOARD, WALL_COLORS, snapWallMount } from './wall.js';
-import { CABLE_CLIP_TYPES, CABLE_COLORS, snapRoutePoint } from './cable.js';
+import { CABLE_COLORS, normalizeWaypoint } from './cable.js';
 
 const CANVAS_PX_PER_MM = 2;
 
@@ -139,13 +139,7 @@ export function createPreview(container) {
     waypointRoot.visible = false;
     scene.add(cableRoot);
     scene.add(waypointRoot);
-    const clipMaterial = new THREE.MeshStandardMaterial({
-        color: 0x1e9e8b,
-        roughness: 0.38,
-        metalness: 0.05,
-    });
     const cableMaterials = new Map();
-    const clipGeometries = { leftRight: null, upDown: null };
     const waypointGeometry = new THREE.SphereGeometry(1, 16, 12);
     const waypointMaterial = new THREE.MeshStandardMaterial({
         color: 0xffffff,
@@ -186,14 +180,6 @@ export function createPreview(container) {
         return cableMaterials.get(index);
     }
 
-    function setCableClipMeshes(meshes = {}) {
-        disposeGroup(cableRoot, new Set(Object.values(clipGeometries).filter(Boolean)));
-        for (const type of CABLE_CLIP_TYPES) {
-            if (clipGeometries[type]) clipGeometries[type].dispose();
-            clipGeometries[type] = meshes?.[type] ? meshToGeometry(meshes[type], 0) : null;
-        }
-    }
-
     function addCableSegment(a, b, radius, material, cableId = null) {
         const dir = new THREE.Vector3().subVectors(b, a);
         const len = dir.length();
@@ -209,7 +195,7 @@ export function createPreview(container) {
             cableRoot.add(joint);
         }
         if (cableId != null) {
-            const hit = new THREE.Mesh(new THREE.CylinderGeometry(5.2, 5.2, len, 6), cableHitMaterial);
+            const hit = new THREE.Mesh(new THREE.CylinderGeometry(6.2, 6.2, len, 6), cableHitMaterial);
             hit.position.copy(cylinder.position);
             hit.quaternion.copy(cylinder.quaternion);
             hit.userData.cableId = cableId;
@@ -218,27 +204,19 @@ export function createPreview(container) {
     }
 
     function updateCables(route) {
-        const clipSet = new Set(Object.values(clipGeometries).filter(Boolean));
-        disposeGroup(cableRoot, clipSet);
+        disposeGroup(cableRoot);
         disposeGroup(waypointRoot, waypointGeometry);
         const hasSegments = Boolean(route?.segments?.length);
         cableRoot.visible = wallMode && cableVisible && hasSegments;
         waypointRoot.visible = wallMode && cableVisible && Boolean(route?.connections?.length);
         if (!cableRoot.visible && !waypointRoot.visible) return;
-        const y = -9; // design y = 9 mm out from board front, through the semi-ring clips
+        const y = -9; // design y = 9 mm out from board front
         if (route) {
             for (const seg of route.segments ?? []) {
                 const a = new THREE.Vector3(seg.a.x, seg.a.z, y);
                 const b = new THREE.Vector3(seg.b.x, seg.b.z, y);
-                addCableSegment(a, b, 2.0, cableMaterial(seg.colorIndex), seg.cableId);
-            }
-            for (const anchor of route.clips ?? []) {
-                const geometry = clipGeometries[anchor.type];
-                if (!geometry) continue;
-                const mesh = new THREE.Mesh(geometry, clipMaterial);
-                mesh.position.set(anchor.x, anchor.z, 0);
-                mesh.castShadow = true;
-                cableRoot.add(mesh);
+                const selected = seg.cableId === selectedCableId;
+                addCableSegment(a, b, selected ? 2.8 : 2.1, cableMaterial(seg.colorIndex), seg.cableId);
             }
             for (const conn of route.connections ?? []) {
                 const selected = conn.id === selectedCableId;
@@ -248,7 +226,7 @@ export function createPreview(container) {
                         selected ? waypointSelectedMaterial : waypointMaterial,
                     );
                     mesh.position.set(wp.x, wp.z, y);
-                    mesh.scale.setScalar(selected ? 5.0 : 3.7);
+                    mesh.scale.setScalar(selected ? 5.6 : 4.0);
                     mesh.userData.waypointCableId = conn.id;
                     mesh.userData.waypointIndex = index;
                     waypointRoot.add(mesh);
@@ -314,11 +292,6 @@ export function createPreview(container) {
         bracketMaterial.depthWrite = !modelTransparent;
         bracketMaterial.side = modelTransparent ? THREE.DoubleSide : THREE.FrontSide;
         bracketMaterial.needsUpdate = true;
-        clipMaterial.transparent = modelTransparent;
-        clipMaterial.opacity = modelTransparent ? 0.32 : 1;
-        clipMaterial.depthWrite = !modelTransparent;
-        clipMaterial.side = modelTransparent ? THREE.DoubleSide : THREE.FrontSide;
-        clipMaterial.needsUpdate = true;
     }
 
     function drawBoard(zBase) {
@@ -661,10 +634,12 @@ export function createPreview(container) {
     let emptyClick = null;
     const cableHandlers = {
         onSelectCable: null,
+        onCableDown: null,
         onConnectItem: null,
         onBoardClick: null,
         onWaypointMove: null,
         onWaypointEnd: null,
+        onWaypointRemove: null,
     };
 
     function updateRay(event) {
@@ -717,8 +692,28 @@ export function createPreview(container) {
         return null;
     }
 
+    function beginWaypointDrag(event, cableId, index) {
+        waypointDrag.active = true;
+        waypointDrag.pointerId = event.pointerId;
+        waypointDrag.cableId = cableId;
+        waypointDrag.index = index;
+        controls.enabled = false;
+        renderer.domElement.style.cursor = 'grabbing';
+        try { renderer.domElement.setPointerCapture(event.pointerId); } catch { /* ignore */ }
+    }
+
     function onPointerDown(event) {
         if (!wallMode || dragState.active || waypointDrag.active) return;
+        if (event.pointerType === 'mouse' && event.button === 2) {
+            const pickedWaypoint = pickWaypoint(event);
+            if (pickedWaypoint) {
+                event.stopPropagation();
+                event.stopImmediatePropagation();
+                event.preventDefault();
+                cableHandlers.onWaypointRemove?.(pickedWaypoint.cableId, pickedWaypoint.index);
+            }
+            return;
+        }
         if (event.pointerType === 'mouse' && event.button !== 0) return;
 
         if (connectMode) {
@@ -737,13 +732,7 @@ export function createPreview(container) {
             event.stopImmediatePropagation();
             event.preventDefault();
             cableHandlers.onSelectCable?.(pickedWaypoint.cableId);
-            waypointDrag.active = true;
-            waypointDrag.pointerId = event.pointerId;
-            waypointDrag.cableId = pickedWaypoint.cableId;
-            waypointDrag.index = pickedWaypoint.index;
-            controls.enabled = false;
-            renderer.domElement.style.cursor = 'grabbing';
-            try { renderer.domElement.setPointerCapture(event.pointerId); } catch { /* ignore */ }
+            beginWaypointDrag(event, pickedWaypoint.cableId, pickedWaypoint.index);
             return;
         }
 
@@ -752,7 +741,16 @@ export function createPreview(container) {
             event.stopPropagation();
             event.stopImmediatePropagation();
             event.preventDefault();
-            cableHandlers.onSelectCable?.(pickedCable.cableId);
+            let x = null;
+            let z = null;
+            if (raycaster.ray.intersectPlane(waypointPlane, dragPoint)) {
+                x = dragPoint.x;
+                z = dragPoint.y;
+            }
+            const result = cableHandlers.onCableDown?.(pickedCable.cableId, x, z);
+            if (result && result.index != null) {
+                beginWaypointDrag(event, pickedCable.cableId, result.index);
+            }
             return;
         }
 
@@ -796,8 +794,8 @@ export function createPreview(container) {
             event.preventDefault();
             updateRay(event);
             if (!raycaster.ray.intersectPlane(waypointPlane, dragPoint)) return;
-            const snapped = snapRoutePoint(dragPoint.x, dragPoint.y, wallBoardZBase ?? 33);
-            cableHandlers.onWaypointMove?.(waypointDrag.cableId, waypointDrag.index, snapped.x, snapped.z);
+            const free = normalizeWaypoint(dragPoint.x, dragPoint.y);
+            cableHandlers.onWaypointMove?.(waypointDrag.cableId, waypointDrag.index, free.x, free.z);
             return;
         }
         if (dragState.active) {
@@ -828,10 +826,13 @@ export function createPreview(container) {
                 cursor = pickWallItem(event) ? 'crosshair' : '';
             } else if (pickWaypoint(event)) {
                 cursor = 'grab';
-            } else if (pickCable(event)) {
-                cursor = 'pointer';
-            } else if (pickWallItem(event)) {
-                cursor = 'grab';
+            } else {
+                const hoverCable = pickCable(event);
+                if (hoverCable) {
+                    cursor = hoverCable.cableId === selectedCableId ? 'crosshair' : 'pointer';
+                } else if (pickWallItem(event)) {
+                    cursor = 'grab';
+                }
             }
             renderer.domElement.style.cursor = cursor;
         }
@@ -904,11 +905,16 @@ export function createPreview(container) {
         }
     }
 
+    function onContextMenu(event) {
+        if (wallMode) event.preventDefault();
+    }
+
     renderer.domElement.addEventListener('pointerdown', onPointerDown, true);
     renderer.domElement.addEventListener('pointermove', onPointerMove);
     renderer.domElement.addEventListener('pointerup', onPointerUp);
     renderer.domElement.addEventListener('pointercancel', onPointerCancel);
     renderer.domElement.addEventListener('pointerleave', onPointerLeave);
+    renderer.domElement.addEventListener('contextmenu', onContextMenu);
 
     /* --------------------------------------------------------------- */
     /*  Public API                                                      */
@@ -988,7 +994,6 @@ export function createPreview(container) {
         setModelTransparent,
         setWallMode,
         setWallBoardZBase,
-        setCableClipMeshes,
         setCableVisible,
         setCableSelection,
         setConnectMode,

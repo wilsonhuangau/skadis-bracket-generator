@@ -539,7 +539,27 @@ button { -webkit-tap-highlight-color: transparent; }
     color: #745d2d;
     font-size: 10.5px;
     line-height: 1.5;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
 }
+.cable-hint[hidden] { display: none; }
+.cable-hint > span { flex: 1; min-width: 0; }
+.cable-hint-btn {
+    flex: none;
+    align-self: center;
+    padding: 3px 7px;
+    border-radius: 7px;
+    border: 1px solid #e2c98f;
+    background: #fffdf6;
+    color: #7a5a28;
+    font-size: 10px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.cable-hint-btn:hover { background: #fff2d2; border-color: #d3b068; }
+.cable-hint-btn:focus-visible { outline: 3px solid rgba(163, 113, 0, 0.28); outline-offset: 1px; }
 .clip-download-bar { display: flex; flex-direction: column; gap: 6px; }
 .clip-download-btn {
     display: flex;

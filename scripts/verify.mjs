@@ -16,7 +16,7 @@ import {
 import { rawString, translationKeys } from '../src/i18n.js';
 import {
     CABLE_CLIP_TYPES, CABLE_COLORS, buildCableClip, clipSlotCenters, exportCableClipMesh,
-    insertConnectionWaypoint, routeConnections, snapRoutePoint,
+    insertConnectionWaypoint, normalizeWaypoint, routeConnections,
 } from '../src/cable.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -276,20 +276,12 @@ for (const type of CABLE_CLIP_TYPES) {
         { id: 2, x: 200, z: 120, params: { ...wide.layout.params, width: 210 }, result: wide },
     ];
     const zBase = wallBoardZBase ?? base.boardLattice.zBase;
-    const mod40 = (v) => ((v % 40) + 40) % 40;
-    const isSlot = (x, z) => {
-        const ix = x / 20;
-        if (Math.abs(ix - Math.round(ix)) > 1e-6) return false;
-        const parity = ((Math.round(ix) % 2) + 2) % 2;
-        const off = parity === 1 ? 20 : 0;
-        const r = mod40(z - zBase - off);
-        return Math.abs(r) < 1e-6 || Math.abs(r - 40) < 1e-6;
-    };
     const empty = routeConnections([], cableItems, zBase);
-    ok(empty.connections.length === 0 && empty.segments.length === 0 && empty.clips.length === 0,
+    ok(empty.connections.length === 0 && empty.segments.length === 0,
         'no cables are created by default');
 
-    const waypoint = snapRoutePoint(90, 80, zBase);
+    const waypoint = normalizeWaypoint(83, 67);
+    ok(waypoint.x === 83 && waypoint.z === 67, 'bend points keep free 1 mm coordinates (no forced grid snap)');
     const conn = { id: 1, a: 1, b: 2, colorIndex: 0, waypoints: [waypoint] };
     const route = routeConnections([conn], cableItems, zBase);
     ok(route.connections.length === 1, 'one user-created connection yields one cable');
@@ -298,25 +290,13 @@ for (const type of CABLE_CLIP_TYPES) {
         && route.connections[0].points.at(-1).x === 200 && route.connections[0].points.at(-1).z === 120,
         'cable starts and ends at the two selected devices');
     ok(route.connections[0].points.some((p) => p.x === waypoint.x && p.z === waypoint.z),
-        'cable passes through the bend point');
+        'cable passes through the free bend point');
     ok(route.segments.length > 0 && route.segments.every((s) =>
         Math.abs(s.a.x - s.b.x) < 1e-6 || Math.abs(s.a.z - s.b.z) < 1e-6),
         'all cable segments are orthogonal');
     ok(route.segments.every((s) => s.colorIndex === 0), 'cable segments use the connection color');
-    ok(route.clips.some((c) => c.type === 'leftRight') && route.clips.some((c) => c.type === 'upDown'),
-        'route previews both semi-ring clip orientations when segments allow');
-    ok(route.clips.filter((c) => c.type === 'leftRight').every((c) =>
-        isSlot(c.x, c.z) && isSlot(c.x + 20, c.z + 20)),
-        'left/right semi-ring spans two real adjacent-column slots');
-    ok(route.clips.filter((c) => c.type === 'upDown').every((c) =>
-        isSlot(c.x, c.z) && isSlot(c.x, c.z + 40)),
-        'up/down semi-ring spans two real same-column slots 40 mm apart');
-    ok(route.clips.filter((c) => c.type === 'leftRight').every((c) =>
-        Math.abs((c.centerX - c.x) - 10) < 1e-6 && Math.abs((c.centerZ - c.z) - 10) < 1e-6),
-        'left/right clip centre is centred on the vertical cable run');
-    ok(route.clips.filter((c) => c.type === 'upDown').every((c) =>
-        Math.abs(c.centerX - c.x) < 1e-6 && Math.abs((c.centerZ - c.z) - 20) < 1e-6),
-        'up/down clip centre is centred on the horizontal cable run');
+    ok(!('clips' in route) && !('clips' in route.connections[0]),
+        'routing preview contains cables only (no rendered clip arcs)');
 
     const second = routeConnections([
         conn,
@@ -326,11 +306,12 @@ for (const type of CABLE_CLIP_TYPES) {
         'each connection has its own color');
 
     const inserted = insertConnectionWaypoint({ id: 1, a: 1, b: 2, waypoints: [] }, cableItems, zBase, 80, -7);
-    ok(inserted.waypoints.length === 1 && inserted.waypoint.x === 90 && inserted.waypoint.z === -7,
-        'board click inserts a snapped bend point');
-    const withBend = routeConnections([{ ...conn, waypoints: inserted.waypoints }], cableItems, zBase);
-    ok(withBend.connections[0].waypoints.length === 1 && withBend.segments.length > route.segments.length - 2,
-        'inserted bend point reroutes the orthogonal path');
+    ok(inserted.waypoints.length === 1 && inserted.waypoint.x === 80 && inserted.waypoint.z === -7,
+        'clicking the cable inserts a free bend point at the clicked coordinate');
+    const withBend = routeConnections([{ id: 1, a: 1, b: 2, waypoints: inserted.waypoints }], cableItems, zBase);
+    ok(withBend.connections[0].waypoints.length === 1
+        && withBend.connections[0].points.some((p) => p.x === 80 && p.z === -7),
+        'inserted bend point splits/reroutes the orthogonal line');
     ok(CABLE_COLORS.length >= 8, 'enough distinct cable colors are available');
 }
 

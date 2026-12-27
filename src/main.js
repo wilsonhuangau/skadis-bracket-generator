@@ -27,7 +27,7 @@ import {
 import { detectLanguage, getLanguage, setLanguage, t, translateDocument } from './i18n.js';
 import {
     CABLE_COLORS, CABLE_CLIP_TYPES, buildCableClip, exportCableClipMesh,
-    insertConnectionWaypoint, normalizeClip, routeConnections,
+    insertConnectionWaypoint, normalizeClip, normalizeWaypoint, routeConnections,
 } from './cable.js';
 
 const $ = (id) => document.getElementById(id);
@@ -440,21 +440,22 @@ function renderCableStatus() {
     } else if (!has) {
         els.cableStatus.textContent = t('cable.statusNone');
     } else {
-        const leftRight = cableRoute?.clips.filter((c) => c.type === 'leftRight').length ?? 0;
-        const upDown = cableRoute?.clips.filter((c) => c.type === 'upDown').length ?? 0;
+        const waypoints = cableConnections.reduce((sum, conn) => sum + (conn.waypoints?.length ?? 0), 0);
         els.cableStatus.innerHTML = t('cable.status', {
             connections: cableConnections.length,
-            leftRight,
-            upDown,
+            waypoints,
         });
     }
     const selected = findConnection(selectedCableId);
     if (selected && !connectMode) {
         els.cableHint.hidden = false;
-        els.cableHint.textContent = t('cable.selectedHint');
+        const canClear = (selected.waypoints?.length ?? 0) > 0;
+        els.cableHint.innerHTML = `<span>${t('cable.selectedHint')}</span>${canClear
+            ? `<button type="button" class="cable-hint-btn" data-clear-waypoints>${t('cable.clearWaypoints')}</button>`
+            : ''}`;
     } else {
         els.cableHint.hidden = true;
-        els.cableHint.textContent = '';
+        els.cableHint.innerHTML = '';
     }
 }
 
@@ -500,10 +501,6 @@ function recomputeCables() {
 
 function refreshClipPreview() {
     preview.setCableVisible(showCables);
-    preview.setCableClipMeshes({
-        leftRight: getClipMesh('leftRight').mesh,
-        upDown: getClipMesh('upDown').mesh,
-    });
     renderClipDownloads();
     recomputeCables();
     renderCableList();
@@ -637,6 +634,24 @@ function handleCableBoardClick(x, z) {
     renderCablePanel();
 }
 
+function handleCableDown(cableId, x, z) {
+    const conn = findConnection(cableId);
+    if (!conn) return null;
+    if (selectedCableId !== cableId) {
+        selectedCableId = cableId;
+        preview.setCableSelection(cableId);
+        recomputeCables();
+        renderCablePanel();
+        return null;
+    }
+    if (x == null || z == null) return null;
+    const result = insertConnectionWaypoint(conn, wallItems, wallBoardZBase ?? 33, x, z);
+    conn.waypoints = result.waypoints;
+    recomputeCables();
+    renderCablePanel();
+    return { index: result.index };
+}
+
 function handleWaypointMove(id, index, x, z) {
     const conn = findConnection(id);
     if (!conn || !conn.waypoints[index]) return;
@@ -644,8 +659,25 @@ function handleWaypointMove(id, index, x, z) {
         selectedCableId = id;
         preview.setCableSelection(id);
     }
-    conn.waypoints[index] = { x, z };
+    const point = normalizeWaypoint(x, z);
+    conn.waypoints[index] = point;
     recomputeCables();
+}
+
+function removeWaypoint(id, index) {
+    const conn = findConnection(id);
+    if (!conn || !conn.waypoints[index]) return;
+    conn.waypoints.splice(index, 1);
+    recomputeCables();
+    renderCablePanel();
+}
+
+function clearSelectedWaypoints() {
+    const conn = findConnection(selectedCableId);
+    if (!conn || !conn.waypoints.length) return;
+    conn.waypoints = [];
+    recomputeCables();
+    renderCablePanel();
 }
 
 /* ------------------------------------------------------------------ */
@@ -1194,10 +1226,15 @@ function wireEvents() {
                 renderCablePanel();
             }
         },
+        onCableDown: (id, x, z) => handleCableDown(id, x, z),
         onConnectItem: (id) => handleConnectItem(id),
         onBoardClick: (x, z) => handleCableBoardClick(x, z),
         onWaypointMove: (id, index, x, z) => handleWaypointMove(id, index, x, z),
         onWaypointEnd: () => renderCablePanel(),
+        onWaypointRemove: (id, index) => removeWaypoint(id, index),
+    });
+    els.cableHint.addEventListener('click', (event) => {
+        if (event.target.closest('[data-clear-waypoints]')) clearSelectedWaypoints();
     });
 
     els.langToggle.addEventListener('click', () => {
@@ -1299,6 +1336,8 @@ async function boot() {
                 remove: deleteConnection,
                 clear: clearConnections,
                 addWaypoint: handleCableBoardClick,
+                removeWaypoint,
+                clearWaypoints: clearSelectedWaypoints,
                 cancelConnect: cancelConnectMode,
             },
         };

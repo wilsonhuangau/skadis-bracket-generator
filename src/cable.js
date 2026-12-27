@@ -27,7 +27,6 @@ export const CLIP_LIMITS = Object.freeze({
 
 const EPS = 1e-6;
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
-const mod = (v, m) => ((v % m) + m) % m;
 
 export function normalizeClip(input = {}) {
     const p = { ...DEFAULT_CLIP, ...input };
@@ -147,14 +146,10 @@ export function exportCableClipMesh(clip) {
 /*  Flowchart-style orthogonal routing on a 20 mm SKÅDIS grid          */
 /* ------------------------------------------------------------------ */
 
-const xGridClamp = (x) => {
-    const minX = BOARD.xMin + WALL_MARGIN + 10;
-    const maxX = BOARD.xMax - WALL_MARGIN - 10;
-    const iMin = Math.ceil((minX - 10) / 20 - EPS);
-    const iMax = Math.floor((maxX - 10) / 20 + EPS);
-    const i = clamp(Math.round((x - 10) / 20), iMin, iMax);
-    return 10 + 20 * i;
-};
+const xBoardMin = () => BOARD.xMin + WALL_MARGIN + 8;
+const xBoardMax = () => BOARD.xMax - WALL_MARGIN - 8;
+const zBoardMin = () => BOARD.zMin + WALL_MARGIN + 8;
+const zBoardMax = () => BOARD.zMax - WALL_MARGIN - 8;
 
 const zGridClamp = (z, zBase) => {
     const minZ = BOARD.zMin + WALL_MARGIN + 16;
@@ -165,12 +160,14 @@ const zGridClamp = (z, zBase) => {
     return zBase + 20 * k;
 };
 
-/** Snap a bend / waypoint to the routing grid: x between column pairs, z between slot rows. */
-export function snapRoutePoint(x, z, boardZBase = 33) {
-    const zBase = Number.isFinite(boardZBase) ? boardZBase : 33;
-    const sx = xGridClamp(x);
-    const sz = zGridClamp(z, zBase);
-    return { x: sx, z: sz };
+/** User-editable bend point: kept inside the board, rounded to 1 mm, otherwise free. */
+export function normalizeWaypoint(x, z) {
+    const nx = Number.isFinite(Number(x)) ? Number(x) : 0;
+    const nz = Number.isFinite(Number(z)) ? Number(z) : 0;
+    return {
+        x: Math.round(clamp(nx, xBoardMin(), xBoardMax())),
+        z: Math.round(clamp(nz, zBoardMin(), zBoardMax())),
+    };
 }
 
 /** Horizontal lane just below a device, on the row where up/down clips can straddle it. */
@@ -193,7 +190,7 @@ export function buildConnectionPath(connection, wallItems, boardZBase = 33) {
     const b = byId.get(connection.b);
     if (!a || !b) return null;
 
-    const waypoints = (connection.waypoints ?? []).map((w) => snapRoutePoint(w.x, w.z, zBase));
+    const waypoints = (connection.waypoints ?? []).map((w) => normalizeWaypoint(w.x, w.z));
     const start = { x: a.x, z: a.z };
     const laneA = { x: a.x, z: laneZBelow(a.z, zBase) };
     const laneB = { x: b.x, z: laneZBelow(b.z, zBase) };
@@ -279,17 +276,16 @@ export function distanceToPolyline(px, pz, points) {
 /** Insert a snapped bend point at the position along the existing route closest to the click. */
 export function insertConnectionWaypoint(connection, wallItems, boardZBase, x, z) {
     const zBase = Number.isFinite(boardZBase) ? boardZBase : 33;
-    const waypoint = snapRoutePoint(x, z, zBase);
+    const waypoint = normalizeWaypoint(x, z);
     const existing = [...(connection.waypoints ?? [])];
-    const origDist = distanceToPolyline(x, z, buildConnectionPath(connection, wallItems, zBase)?.points);
     let bestIndex = existing.length;
     let bestScore = Infinity;
     for (let index = 0; index <= existing.length; index++) {
         const candidate = [...existing.slice(0, index), waypoint, ...existing.slice(index)];
         const path = buildConnectionPath({ ...connection, waypoints: candidate }, wallItems, zBase);
-        const dist = distanceToPolyline(x, z, path?.points) ?? Infinity;
-        // Prefer a route that stays close to the click and does not add a detour.
-        const score = dist * 6 + polylineLength(path?.points ?? []) - (origDist * 0);
+        const dist = distanceToPolyline(waypoint.x, waypoint.z, path?.points);
+        // Prefer a route that stays close to the clicked point and adds no detour.
+        const score = dist * 6 + polylineLength(path?.points ?? []);
         if (score < bestScore) {
             bestScore = score;
             bestIndex = index;
@@ -300,82 +296,18 @@ export function insertConnectionWaypoint(connection, wallItems, boardZBase, x, z
 }
 
 /* ------------------------------------------------------------------ */
-/*  Automatic clip anchors along routed segments                       */
+/*  Route all user-created flowchart-style cable connections          */
 /* ------------------------------------------------------------------ */
-
-const isSlotPoint = (x, z, zBase) => {
-    const ix = x / 20;
-    if (Math.abs(ix - Math.round(ix)) > EPS) return false;
-    const i = Math.round(ix);
-    const offset = mod(i, 2) ? 20 : 0;
-    return Math.abs(mod(z - zBase - offset, 40)) < 1e-4
-        || Math.abs(mod(z - zBase - offset, 40) - 40) < 1e-4;
-};
-
-const holeInBoard = (x, z) => (
-    x >= BOARD.xMin + WALL_MARGIN + 8 && x <= BOARD.xMax - WALL_MARGIN - 8
-    && z >= BOARD.zMin + WALL_MARGIN + 8 && z <= BOARD.zMax - WALL_MARGIN - 8
-);
-
-function anchorsForSegment(seg, zBase, existing, limit) {
-    const added = [];
-    if (limit <= 0) return added;
-    const minSpacing = 48;
-
-    if (seg.orientation === 'vertical') {
-        const x = seg.a.x;
-        const i = Math.round((x - 10) / 20);
-        // Only between-column vertical runs can centre a left/right half-ring.
-        if (Math.abs(x - (20 * i + 10)) > 1e-4) return added;
-        const hx = 20 * i;
-        const offset = mod(i, 2) ? 20 : 0;
-        const residue = mod(zBase + offset + 10, 40);
-        const zLow = Math.min(seg.a.z, seg.b.z) + 12;
-        const zHigh = Math.max(seg.a.z, seg.b.z) - 12;
-        if (zLow > zHigh) return added;
-        let centerZ = residue + 40 * Math.ceil((zLow - residue) / 40);
-        for (; centerZ <= zHigh + 1e-4 && added.length < limit; centerZ += 40) {
-            const hz = centerZ - 10;
-            if (!isSlotPoint(hx, hz, zBase) || !isSlotPoint(hx + 20, hz + 20, zBase)) continue;
-            if (!holeInBoard(hx, hz) || !holeInBoard(hx + 20, hz + 20)) continue;
-            if (existing.some((a) => Math.hypot(a.centerX - x, a.centerZ - centerZ) < minSpacing)) continue;
-            added.push({
-                type: 'leftRight', x: hx, z: hz, centerX: x, centerZ, cableId: seg.cableId,
-            });
-        }
-    } else {
-        const z = seg.a.z;
-        const k = Math.round((z - zBase) / 20);
-        // Only lanes on the 20 mm midpoint phase can centre an up/down half-ring.
-        if (Math.abs(z - (zBase + 20 * k)) > 1e-4) return added;
-        const requiredParity = mod(k, 2) === 0 ? 1 : 0;
-        const xLow = Math.min(seg.a.x, seg.b.x) + 12;
-        const xHigh = Math.max(seg.a.x, seg.b.x) - 12;
-        if (xLow > xHigh) return added;
-        let i = Math.ceil((xLow - 1e-4) / 20);
-        if (mod(i, 2) !== requiredParity) i++;
-        for (let hx = 20 * i; hx <= xHigh + 1e-4 && added.length < limit; hx += 40, i += 2) {
-            const hz = z - 20;
-            if (!isSlotPoint(hx, hz, zBase) || !isSlotPoint(hx, hz + 40, zBase)) continue;
-            if (!holeInBoard(hx, hz) || !holeInBoard(hx, hz + 40)) continue;
-            if (existing.some((a) => Math.hypot(a.centerX - hx, a.centerZ - z) < minSpacing)) continue;
-            added.push({
-                type: 'upDown', x: hx, z: hz, centerX: hx, centerZ: z, cableId: seg.cableId,
-            });
-        }
-    }
-    return added;
-}
 
 /**
  * Route all user-created wall connections. No automatic device connections are made;
  * each edge is an explicit flowchart-style cable with its own color and bend points.
+ * Clips are downloadable STLs only and are intentionally not placed in this preview.
  */
-export function routeConnections(connections, wallItems, boardZBase = 33, { maxClips = 24 } = {}) {
+export function routeConnections(connections, wallItems, boardZBase = 33) {
     const zBase = Number.isFinite(boardZBase) ? boardZBase : 33;
     const routed = [];
     const allSegments = [];
-    const clips = [];
 
     for (const connection of connections) {
         const path = buildConnectionPath(connection, wallItems, zBase);
@@ -388,30 +320,19 @@ export function routeConnections(connections, wallItems, boardZBase = 33, { maxC
             colorIndex,
             cableId: connection.id,
         }));
-        const localMax = 8;
-        const localClips = [];
-        for (const seg of segments) {
-            const remaining = Math.min(2, localMax - localClips.length, maxClips - clips.length - localClips.length);
-            if (remaining <= 0) break;
-            const found = anchorsForSegment(seg, zBase, [...clips, ...localClips], remaining);
-            localClips.push(...found);
-        }
         routed.push({
             ...connection,
             colorIndex,
             waypoints: path.waypoints,
             points: path.points,
             segments,
-            clips: localClips,
         });
         allSegments.push(...segments);
-        clips.push(...localClips);
     }
 
     return {
         connections: routed,
         segments: allSegments,
-        clips,
         boardZBase: zBase,
     };
 }
