@@ -26,7 +26,8 @@ import {
 } from './wall.js';
 import { detectLanguage, getLanguage, setLanguage, t, translateDocument } from './i18n.js';
 import {
-    CLIP_LIMITS, DEFAULT_CLIP, buildCableClip, exportCableClipMesh, normalizeClip, routeCables,
+    CABLE_COLORS, CABLE_CLIP_TYPES, buildCableClip, exportCableClipMesh,
+    insertConnectionWaypoint, normalizeClip, routeConnections,
 } from './cable.js';
 
 const $ = (id) => document.getElementById(id);
@@ -88,11 +89,11 @@ const els = {
     wallSelection: $('wallSelection'),
     clearWallBtn: $('clearWallBtn'),
     showCables: $('showCables'),
-    clipTypeRow: $('clipTypeRow'),
-    clipChannels: $('clipChannels'),
-    clipDiameter: $('clipDiameter'),
+    connectCableBtn: $('connectCableBtn'),
+    clearCablesBtn: $('clearCablesBtn'),
     cableStatus: $('cableStatus'),
-    autoRouteBtn: $('autoRouteBtn'),
+    cableList: $('cableList'),
+    cableHint: $('cableHint'),
     clipDownloadBar: $('clipDownloadBar'),
 };
 
@@ -106,6 +107,11 @@ let wallBoardZBase = null;
 let clipState = normalizeClip();
 let showCables = true;
 let cableRoute = null;
+let cableConnections = [];
+let selectedCableId = null;
+let connectMode = false;
+let connectStartId = null;
+let nextCableId = 1;
 const clipMeshCache = new Map();
 
 /* ------------------------------------------------------------------ */
@@ -362,82 +368,283 @@ function handleDownload(mode) {
 }
 
 /* ------------------------------------------------------------------ */
-/*  Cable clips & routing simulation                                    */
+/*  Cable clips & flowchart-style routing                              */
 /* ------------------------------------------------------------------ */
 
 function clipKey(p) {
-    return `${p.type}|${p.channels}|${p.cableDiameter}|${p.boardThickness}|${p.slotTolerance}`;
+    return `${p.type}|${p.boardThickness}|${p.slotTolerance}`;
 }
 
-function getClipMesh(override = {}) {
-    const p = normalizeClip({ ...clipState, ...override });
+function getClipMesh(type, override = {}) {
+    const p = normalizeClip({ ...clipState, type, ...override });
     const key = clipKey(p);
     if (!clipMeshCache.has(key)) clipMeshCache.set(key, buildCableClip(p));
     return clipMeshCache.get(key);
 }
 
-function renderClipDownloads() {
-    const p = clipState;
-    const sub = t('cable.clipSub', {
-        channels: p.channels,
-        diameter: fmt(p.cableDiameter, 1),
-        type: t(p.type === 'horizontal' ? 'cable.horizontal' : 'cable.vertical'),
-    });
-    els.clipDownloadBar.innerHTML = `
-        <button type="button" class="btn-primary" data-clip-dl="current">
-            <span class="btn-icon">${downloadIcon()}</span>
-            <span class="btn-copy">
-                <strong>${t('cable.downloadClip')}</strong>
-                <small>${sub}</small>
-            </span>
-            ${arrowIcon()}
-        </button>
-        <div class="mini-row">
-            <button type="button" class="btn-mini" data-clip-dl="horizontal">${miniIcon()}${t('cable.downloadHorizontal')}</button>
-            <button type="button" class="btn-mini" data-clip-dl="vertical">${miniIcon()}${t('cable.downloadVertical')}</button>
-        </div>
-    `;
+function clipIcon(type) {
+    if (type === 'leftRight') {
+        return `<svg viewBox="0 0 32 28" width="28" height="24" aria-hidden="true"><path d="M5 19 A11 11 0 0 1 27 19" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/><circle cx="5" cy="22.5" r="2.3" fill="currentColor"/><circle cx="27" cy="22.5" r="2.3" fill="currentColor"/></svg>`;
+    }
+    return `<svg viewBox="0 0 28 32" width="24" height="28" aria-hidden="true"><path d="M19 5 A11 11 0 0 1 19 27" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/><circle cx="22.5" cy="5" r="2.3" fill="currentColor"/><circle cx="22.5" cy="27" r="2.3" fill="currentColor"/></svg>`;
 }
 
-function handleClipDownload(mode) {
-    const p = mode === 'current' ? clipState : normalizeClip({ ...clipState, type: mode });
-    const clip = getClipMesh(p);
-    const stl = meshToBinarySTL(exportCableClipMesh(clip), 'SKADIS cable clip');
-    const filename = `skadis-cable-clip-${p.type}-${p.channels}ch-${fmt(p.cableDiameter, 1)}mm.stl`;
+function renderClipDownloads() {
+    els.clipDownloadBar.innerHTML = CABLE_CLIP_TYPES.map((type) => {
+        const lr = type === 'leftRight';
+        const title = t(lr ? 'cable.clipLeftRightTitle' : 'cable.clipUpDownTitle');
+        const sub = t(lr ? 'cable.clipLeftRightSub' : 'cable.clipUpDownSub');
+        return `
+        <button type="button" class="clip-download-btn" data-clip-dl="${type}" title="${t('cable.downloadClip')} · ${title}">
+            <span class="clip-download-icon" aria-hidden="true">${clipIcon(type)}</span>
+            <span class="clip-download-copy">
+                <strong>${title}</strong>
+                <small>${sub}</small>
+            </span>
+            <span class="clip-download-arrow" aria-hidden="true">${miniIcon()}</span>
+        </button>`;
+    }).join('');
+}
+
+function handleClipDownload(type) {
+    if (!CABLE_CLIP_TYPES.includes(type)) return;
+    const clip = getClipMesh(type);
+    const stl = meshToBinarySTL(exportCableClipMesh(clip), 'SKADIS semi-ring cable clip');
+    const filename = `skadis-cable-clip-${type === 'leftRight' ? 'left-right' : 'up-down'}.stl`;
     triggerDownload(stl, filename);
 }
 
+function findConnection(id) {
+    return cableConnections.find((conn) => conn.id === id) ?? null;
+}
+
+function itemLabel(id) {
+    const index = wallItems.findIndex((item) => item.id === id);
+    return index >= 0 ? t('cable.item', { n: index + 1 }) : '?';
+}
+
 function renderCableStatus() {
-    if (wallItems.length === 0) {
-        els.cableStatus.hidden = true;
+    const has = cableConnections.length > 0;
+    els.clearCablesBtn.hidden = !has;
+    els.connectCableBtn.textContent = connectMode ? t('cable.cancelConnect') : t('cable.connect');
+    els.connectCableBtn.setAttribute('aria-pressed', String(connectMode));
+    els.cableStatus.classList.toggle('is-connect', connectMode);
+    if (connectMode) {
+        els.cableStatus.textContent = connectStartId != null
+            ? t('cable.connectStart', { item: itemLabel(connectStartId) })
+            : t('cable.connectMode');
+    } else if (!showCables) {
+        els.cableStatus.textContent = t('cable.statusOff');
+    } else if (wallItems.length === 0) {
+        els.cableStatus.textContent = t('cable.needItem');
+    } else if (!has) {
+        els.cableStatus.textContent = t('cable.statusNone');
+    } else {
+        const leftRight = cableRoute?.clips.filter((c) => c.type === 'leftRight').length ?? 0;
+        const upDown = cableRoute?.clips.filter((c) => c.type === 'upDown').length ?? 0;
+        els.cableStatus.innerHTML = t('cable.status', {
+            connections: cableConnections.length,
+            leftRight,
+            upDown,
+        });
+    }
+    const selected = findConnection(selectedCableId);
+    if (selected && !connectMode) {
+        els.cableHint.hidden = false;
+        els.cableHint.textContent = t('cable.selectedHint');
+    } else {
+        els.cableHint.hidden = true;
+        els.cableHint.textContent = '';
+    }
+}
+
+function renderCableList() {
+    if (!cableConnections.length) {
+        els.cableList.hidden = true;
+        els.cableList.innerHTML = '';
         return;
     }
-    els.cableStatus.hidden = false;
-    const strands = cableRoute?.endpoints.length ?? 0;
-    const clips = cableRoute?.clipAnchors.length ?? 0;
-    els.cableStatus.innerHTML = !showCables
-        ? t('cable.statusOff')
-        : (strands > 0 && clips === 0
-            ? t('cable.statusNoClips')
-            : t('cable.status', { strands, clips }));
+    els.cableList.hidden = false;
+    els.cableList.innerHTML = cableConnections.map((conn) => {
+        const color = CABLE_COLORS[(conn.colorIndex ?? (conn.id - 1)) % CABLE_COLORS.length];
+        const count = conn.waypoints?.length ?? 0;
+        const title = t('cable.rowTitle', { a: itemLabel(conn.a), b: itemLabel(conn.b) });
+        const sub = count > 0
+            ? t('cable.waypointCount', { count })
+            : t('cable.waypoints0');
+        const selected = conn.id === selectedCableId;
+        return `
+        <div class="cable-row${selected ? ' is-selected' : ''}" data-cable-row="${conn.id}">
+            <button type="button" class="cable-pick" data-cable-pick="${conn.id}" aria-pressed="${selected}">
+                <span class="cable-dot" style="background:${color}"></span>
+                <span class="cable-row-body">
+                    <strong>${title}</strong>
+                    <small>${sub}</small>
+                </span>
+            </button>
+            <button type="button" class="cable-del" data-cable-del="${conn.id}" title="${t('wall.remove')}" aria-label="${t('wall.remove')} ${title}">×</button>
+        </div>`;
+    }).join('');
+}
+
+function renderCablePanel() {
+    renderCableList();
+    renderCableStatus();
 }
 
 function recomputeCables() {
-    if (wallItems.length === 0) {
-        cableRoute = null;
-        preview.updateCables(null);
-        renderCableStatus();
-        return;
-    }
-    cableRoute = routeCables(wallItems, wallBoardZBase ?? 33, clipState.type);
+    cableRoute = routeConnections(cableConnections, wallItems, wallBoardZBase ?? 33);
     preview.updateCables(showCables ? cableRoute : null);
     renderCableStatus();
 }
 
 function refreshClipPreview() {
     preview.setCableVisible(showCables);
-    preview.setCableClipMesh(getClipMesh().mesh);
+    preview.setCableClipMeshes({
+        leftRight: getClipMesh('leftRight').mesh,
+        upDown: getClipMesh('upDown').mesh,
+    });
     renderClipDownloads();
+    recomputeCables();
+    renderCableList();
+}
+
+function cancelConnectMode() {
+    if (!connectMode && connectStartId == null) return;
+    connectMode = false;
+    connectStartId = null;
+    preview.setConnectMode(false);
+    preview.setConnectStart(null);
+    renderCablePanel();
+}
+
+function toggleConnectMode() {
+    if (!ready) return;
+    if (connectMode) {
+        cancelConnectMode();
+        return;
+    }
+    if (wallItems.length < 2) {
+        showToast(t('cable.needTwo'));
+        return;
+    }
+    if (!showCables) {
+        showCables = true;
+        els.showCables.checked = true;
+        preview.setCableVisible(true);
+    }
+    if (!wallMode) enterWallWithExisting();
+    connectMode = true;
+    connectStartId = null;
+    selectedCableId = null;
+    preview.setCableSelection(null);
+    preview.setConnectMode(true);
+    preview.setConnectStart(null);
+    recomputeCables();
+    renderCablePanel();
+    showToast(t('cable.connectMode'));
+}
+
+function handleConnectItem(id) {
+    if (!connectMode) return;
+    if (!findWallItem(id)) return;
+    if (connectStartId == null) {
+        connectStartId = id;
+        preview.setConnectStart(id);
+        renderCablePanel();
+        showToast(t('cable.connectStart', { item: itemLabel(id) }));
+        return;
+    }
+    if (connectStartId === id) {
+        connectStartId = null;
+        preview.setConnectStart(null);
+        renderCablePanel();
+        return;
+    }
+    const aId = connectStartId;
+    const bId = id;
+    const existing = cableConnections.find((conn) => (
+        (conn.a === aId && conn.b === bId) || (conn.a === bId && conn.b === aId)
+    ));
+    connectMode = false;
+    connectStartId = null;
+    preview.setConnectMode(false);
+    preview.setConnectStart(null);
+    if (existing) {
+        selectedCableId = existing.id;
+        preview.setCableSelection(existing.id);
+        recomputeCables();
+        renderCablePanel();
+        showToast(t('cable.duplicate', { a: itemLabel(aId), b: itemLabel(bId) }));
+        return;
+    }
+    const conn = {
+        id: nextCableId++,
+        a: aId,
+        b: bId,
+        colorIndex: (nextCableId - 2) % CABLE_COLORS.length,
+        waypoints: [],
+    };
+    cableConnections.push(conn);
+    selectedCableId = conn.id;
+    preview.setCableSelection(conn.id);
+    recomputeCables();
+    renderCablePanel();
+    showToast(t('cable.connected', { a: itemLabel(aId), b: itemLabel(bId) }));
+}
+
+function setSelectedCable(id, { toggle = false } = {}) {
+    if (!findConnection(id)) id = null;
+    const next = toggle && selectedCableId === id ? null : id;
+    if (next === selectedCableId) return;
+    selectedCableId = next;
+    preview.setCableSelection(selectedCableId);
+    recomputeCables();
+    renderCablePanel();
+}
+
+function deleteConnection(id) {
+    const index = cableConnections.findIndex((conn) => conn.id === id);
+    if (index < 0) return;
+    cableConnections.splice(index, 1);
+    if (selectedCableId === id) {
+        selectedCableId = null;
+        preview.setCableSelection(null);
+    }
+    recomputeCables();
+    renderCablePanel();
+    showToast(t('cable.removed'));
+}
+
+function clearConnections() {
+    if (!cableConnections.length) return;
+    cableConnections = [];
+    selectedCableId = null;
+    nextCableId = 1;
+    cancelConnectMode();
+    preview.setCableSelection(null);
+    recomputeCables();
+    renderCablePanel();
+    showToast(t('cable.cleared'));
+}
+
+function handleCableBoardClick(x, z) {
+    const conn = findConnection(selectedCableId);
+    if (!conn) return;
+    const result = insertConnectionWaypoint(conn, wallItems, wallBoardZBase ?? 33, x, z);
+    conn.waypoints = result.waypoints;
+    recomputeCables();
+    renderCablePanel();
+}
+
+function handleWaypointMove(id, index, x, z) {
+    const conn = findConnection(id);
+    if (!conn || !conn.waypoints[index]) return;
+    if (selectedCableId !== id) {
+        selectedCableId = id;
+        preview.setCableSelection(id);
+    }
+    conn.waypoints[index] = { x, z };
     recomputeCables();
 }
 
@@ -517,11 +724,6 @@ function renderWallPanel() {
                             <small></small>
                         </span>
                     </button>
-                    <div class="wall-cables">
-                        <button type="button" class="wall-cable-btn" data-cable-dec="${item.id}">−</button>
-                        <span class="wall-cable-count"></span>
-                        <button type="button" class="wall-cable-btn" data-cable-inc="${item.id}">+</button>
-                    </div>
                     <button type="button" class="wall-gear" data-wall-gear="${item.id}" title="${t('advanced.editItem')}" aria-label="${t('advanced.editItem')}">
                         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="5.5" cy="4" r="1.6" fill="currentColor"/><circle cx="10.5" cy="8" r="1.6" fill="currentColor"/><circle cx="6.5" cy="12" r="1.6" fill="currentColor"/></svg>
                     </button>
@@ -545,16 +747,6 @@ function renderWallPanel() {
             gear.title = t('advanced.editItem');
             gear.setAttribute('aria-label', t('advanced.editItem'));
             gear.dataset.wallGear = String(item.id);
-            const cables = row.querySelector('.wall-cables');
-            row.querySelector('.wall-cable-count').textContent = String(p.cableCount ?? 0);
-            const dec = cables.querySelector('[data-cable-dec]');
-            const inc = cables.querySelector('[data-cable-inc]');
-            dec.dataset.cableDec = String(item.id);
-            inc.dataset.cableInc = String(item.id);
-            dec.title = t('cable.dec');
-            inc.title = t('cable.inc');
-            dec.setAttribute('aria-label', `${t('cable.dec')} ${t('wall.item', { n: index + 1 })}`);
-            inc.setAttribute('aria-label', `${t('cable.inc')} ${t('wall.item', { n: index + 1 })}`);
         });
     } else {
         els.wallList.innerHTML = '';
@@ -568,19 +760,13 @@ function renderWallPanel() {
         : t('advanced.titleCurrent');
 }
 
-function adjustWallCableCount(id, delta) {
-    const item = findWallItem(id);
-    if (!item) return;
-    pickWallItem(id);
-    item.params.cableCount = clamp((item.params.cableCount ?? 0) + delta, PARAM_LIMITS.cableCount[0], PARAM_LIMITS.cableCount[1]);
-    state.cableCount = item.params.cableCount;
-    renderWallPanel();
-    recomputeCables();
-}
-
 function selectWallItem(id) {
     const item = findWallItem(id);
     if (!item) return;
+    if (selectedCableId != null) {
+        selectedCableId = null;
+        preview.setCableSelection(null);
+    }
     selectedWallId = id;
     Object.assign(state, item.params);
     current = item.result;
@@ -590,10 +776,13 @@ function selectWallItem(id) {
     renderSummary(current);
     renderDownloads(current);
     renderWallPanel();
+    recomputeCables();
+    renderCablePanel();
 }
 
 function pickWallItem(id) {
     if (!findWallItem(id)) return;
+    if (connectMode) cancelConnectMode();
     if (!wallMode) {
         wallMode = true;
         preview.setWallMode(true);
@@ -607,6 +796,7 @@ function enterWallWithExisting() {
     const id = findWallItem(selectedWallId) ? selectedWallId : wallItems[wallItems.length - 1].id;
     selectWallItem(id);
     recomputeCables();
+    renderCablePanel();
 }
 
 function addCurrentItemToWall() {
@@ -629,6 +819,7 @@ function addCurrentItemToWall() {
     renderDownloads(current);
     renderWallPanel();
     recomputeCables();
+    renderCablePanel();
     els.wallList.scrollTop = els.wallList.scrollHeight;
     scrollToWallCard();
     showToast(wallItems.length === 1 ? t('wall.addedFirst') : t('wall.addedNth', { n: wallItems.length }));
@@ -637,6 +828,10 @@ function addCurrentItemToWall() {
 function exitWallMode() {
     if (!wallMode) return;
     wallMode = false;
+    connectMode = false;
+    connectStartId = null;
+    preview.setConnectMode(false);
+    preview.setConnectStart(null);
     preview.setWallMode(false);
     if (current) {
         preview.update(current, { fit: true });
@@ -646,6 +841,7 @@ function exitWallMode() {
     updateWallModeChrome();
     renderWallPanel();
     recomputeCables();
+    renderCablePanel();
 }
 
 function removeWallItem(id) {
@@ -653,6 +849,15 @@ function removeWallItem(id) {
     if (index < 0) return;
     wallItems.splice(index, 1);
     preview.removeWallItem(id);
+    if (connectStartId === id) connectStartId = null;
+    const removedConnections = cableConnections.filter((conn) => conn.a === id || conn.b === id);
+    if (removedConnections.length) {
+        cableConnections = cableConnections.filter((conn) => conn.a !== id && conn.b !== id);
+        if (removedConnections.some((conn) => conn.id === selectedCableId)) {
+            selectedCableId = null;
+            preview.setCableSelection(null);
+        }
+    }
     if (wallItems.length === 0) {
         selectedWallId = null;
         wallBoardZBase = null;
@@ -662,6 +867,7 @@ function removeWallItem(id) {
             updateWallModeChrome();
             renderWallPanel();
             recomputeCables();
+            renderCablePanel();
         }
         return;
     }
@@ -678,13 +884,23 @@ function removeWallItem(id) {
         preview.setWallSelection(selectedWallId);
         renderWallPanel();
     }
+    if (wallItems.length < 2 && connectMode) cancelConnectMode();
     recomputeCables();
+    renderCablePanel();
 }
 
 function clearWall() {
     wallItems = [];
     selectedWallId = null;
     wallBoardZBase = null;
+    connectMode = false;
+    connectStartId = null;
+    cableConnections = [];
+    selectedCableId = null;
+    nextCableId = 1;
+    preview.setConnectMode(false);
+    preview.setConnectStart(null);
+    preview.setCableSelection(null);
     preview.clearWallItems();
     preview.setWallBoardZBase(null);
     if (wallMode) {
@@ -696,6 +912,7 @@ function clearWall() {
     renderDownloads(current);
     renderWallPanel();
     recomputeCables();
+    renderCablePanel();
     showToast(t('wall.cleared'));
 }
 
@@ -895,16 +1112,6 @@ function wireEvents() {
     els.wallModeBtn.addEventListener('click', toggleWallMode);
     els.addWallBtn.addEventListener('click', addCurrentItemToWall);
     els.wallList.addEventListener('click', (event) => {
-        const decBtn = event.target.closest('[data-cable-dec]');
-        if (decBtn) {
-            adjustWallCableCount(Number(decBtn.dataset.cableDec), -1);
-            return;
-        }
-        const incBtn = event.target.closest('[data-cable-inc]');
-        if (incBtn) {
-            adjustWallCableCount(Number(incBtn.dataset.cableInc), 1);
-            return;
-        }
         const gearBtn = event.target.closest('[data-wall-gear]');
         if (gearBtn) {
             pickWallItem(Number(gearBtn.dataset.wallGear));
@@ -933,46 +1140,27 @@ function wireEvents() {
         showCables = event.target.checked;
         preview.setCableVisible(showCables);
         recomputeCables();
+        renderCablePanel();
     });
-    els.clipTypeRow.addEventListener('click', (event) => {
-        const btn = event.target.closest('[data-clip-type]');
-        if (!btn) return;
-        clipState.type = btn.dataset.clipType;
-        for (const b of els.clipTypeRow.querySelectorAll('[data-clip-type]')) {
-            b.setAttribute('aria-pressed', String(b.dataset.clipType === clipState.type));
-        }
-        refreshClipPreview();
-    });
-    const bindClipNumber = (id, key, [min, max]) => {
-        const input = $(id);
-        input.addEventListener('input', () => {
-            const raw = parseFloat(input.value);
-            if (!Number.isFinite(raw)) return;
-            clipState[key] = clamp(raw, min, max);
-            refreshClipPreview();
-        });
-        input.addEventListener('blur', () => {
-            input.value = key === 'cableDiameter' ? fmt(clipState[key], 1) : String(clipState[key]);
-            refreshClipPreview();
-        });
-        input.addEventListener('keydown', (e) => { if (e.key === 'Enter') input.blur(); });
-    };
-    bindClipNumber('clipChannels', 'channels', CLIP_LIMITS.channels);
-    bindClipNumber('clipDiameter', 'cableDiameter', CLIP_LIMITS.cableDiameter);
-    els.autoRouteBtn.addEventListener('click', () => {
-        if (!wallItems.length) {
-            showToast(t('cable.needItems'));
-            return;
-        }
-        recomputeCables();
-        showToast(t('cable.autoRouted', {
-            strands: cableRoute?.endpoints.length ?? 0,
-            clips: cableRoute?.clipAnchors.length ?? 0,
-        }));
-    });
+    els.connectCableBtn.addEventListener('click', toggleConnectMode);
+    els.clearCablesBtn.addEventListener('click', clearConnections);
     els.clipDownloadBar.addEventListener('click', (event) => {
         const btn = event.target.closest('[data-clip-dl]');
         if (btn) handleClipDownload(btn.dataset.clipDl);
+    });
+    els.cableList.addEventListener('click', (event) => {
+        const delBtn = event.target.closest('[data-cable-del]');
+        if (delBtn) {
+            deleteConnection(Number(delBtn.dataset.cableDel));
+            return;
+        }
+        const pickBtn = event.target.closest('[data-cable-pick]');
+        if (pickBtn) setSelectedCable(Number(pickBtn.dataset.cablePick), { toggle: true });
+    });
+    window.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape') return;
+        if (connectMode) cancelConnectMode();
+        else if (selectedCableId != null) setSelectedCable(null);
     });
 
     preview.setWallHandlers({
@@ -996,6 +1184,21 @@ function wireEvents() {
             recomputeCables();
         },
     });
+    preview.setCableHandlers({
+        onSelectCable: (id) => {
+            if (!findConnection(id)) return;
+            if (selectedCableId !== id) {
+                selectedCableId = id;
+                preview.setCableSelection(id);
+                recomputeCables();
+                renderCablePanel();
+            }
+        },
+        onConnectItem: (id) => handleConnectItem(id),
+        onBoardClick: (x, z) => handleCableBoardClick(x, z),
+        onWaypointMove: (id, index, x, z) => handleWaypointMove(id, index, x, z),
+        onWaypointEnd: () => renderCablePanel(),
+    });
 
     els.langToggle.addEventListener('click', () => {
         setLanguage(getLanguage() === 'zh' ? 'en' : 'zh');
@@ -1015,7 +1218,7 @@ function applyLanguage() {
     }
     renderWallPanel();
     renderClipDownloads();
-    renderCableStatus();
+    renderCablePanel();
     if (loadError) {
         els.loading.querySelector('p').textContent = t('loading.error', { message: loadError });
     }
@@ -1052,7 +1255,17 @@ async function boot() {
                 };
             },
             get cable() {
-                return { show: showCables, clip: { ...clipState }, route: cableRoute };
+                return {
+                    show: showCables,
+                    selectedId: selectedCableId,
+                    connectMode,
+                    connectStartId,
+                    connections: cableConnections.map((c) => ({
+                        ...c,
+                        waypoints: c.waypoints.map((w) => ({ ...w })),
+                    })),
+                    route: cableRoute,
+                };
             },
             rebuild,
             preview,
@@ -1064,6 +1277,29 @@ async function boot() {
                 clear: clearWall,
                 select: pickWallItem,
                 remove: removeWallItem,
+            },
+            cableActions: {
+                connect: toggleConnectMode,
+                select: (id) => setSelectedCable(id),
+                add: (a, b) => {
+                    if (!findWallItem(a) || !findWallItem(b) || a === b) return;
+                    cableConnections.push({
+                        id: nextCableId,
+                        a,
+                        b,
+                        colorIndex: (nextCableId - 1) % CABLE_COLORS.length,
+                        waypoints: [],
+                    });
+                    nextCableId++;
+                    selectedCableId = cableConnections[cableConnections.length - 1].id;
+                    preview.setCableSelection(selectedCableId);
+                    recomputeCables();
+                    renderCablePanel();
+                },
+                remove: deleteConnection,
+                clear: clearConnections,
+                addWaypoint: handleCableBoardClick,
+                cancelConnect: cancelConnectMode,
             },
         };
     } catch (error) {

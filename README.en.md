@@ -20,7 +20,7 @@
 
 ---
 
-SKÅDIS Bracket Generator is a client-only parametric STL generator. Enter an item's **width, depth and height**, pick one of three support styles — **Minimal hooks**, **Twin plates** or **Full shelf** — and download a binary STL ready for your slicer. The **wall simulator** lets you place several items and their generated brackets on one SKÅDIS pegboard, dragging and aligning them onto real hook slots, while the **cable manager** generates two-hole clips and auto-routes multi-strand cables.
+SKÅDIS Bracket Generator is a client-only parametric STL generator. Enter an item's **width, depth and height**, pick one of three support styles — **Minimal hooks**, **Twin plates** or **Full shelf** — and download a binary STL ready for your slicer. The **wall simulator** lets you place several items and their generated brackets on one SKÅDIS pegboard, dragging and aligning them onto real hook slots, while the **cable manager** generates semi-ring clips, click-two-devices cable links and editable bend points.
 
 Geometry is built locally with [Manifold-3D](https://github.com/elalish/manifold) (WASM) and previewed with [Three.js](https://threejs.org/). Switch between **中文 / English** from the top bar; nothing is uploaded and all computation stays in your browser.
 
@@ -62,7 +62,7 @@ Geometry is built locally with [Manifold-3D](https://github.com/elalish/manifold
 - **Live 3D preview**: double-sided alpha-cut pegboard with R8.3 mm corners, translucent board / model toggles, auto-rotate, reset view, and a rounded item preview box scaled to the entered height.
 - **Print-ready orientation**: Minimal hooks are laid on their side (arm width upward, sideways-T and under-shelf triangular rib print flat); Twin plates and Full shelf are upright. Two side pieces default to a two-up layout on one bed.
 - **No built-in supports**: exported STLs contain only part solids; let your slicer generate supports where needed. Visible outer edges have R1.5–2.2 mm fillets, while hook tabs and the reinforcing rib stay crisp for fit and strength.
-- **Cable clips & auto routing**: generate clips snapping into two adjacent holes (staggered left/right or vertical same-column) that hold 1–4 cables of a chosen diameter; simulate right-angle routing between slots, automatically bundling strands along an optimal shared trunk and branching to the nearest devices, each cable in its own color, with clip STL downloads.
+- **Semi-ring cable clips & flowchart-style links**: two half-ring clips snap into left/right staggered holes (for vertical cables) or up/down same-column holes (for horizontal cables) with no cable-count limit. No cables exist by default: click **Connect two devices**, then pick two devices to draw a right-angle cable; each cable gets its own color, and selecting a cable lets you click the board to add bend points and drag them. Both clip STLs download flat-ready for printing.
 
 ## Support types
 
@@ -86,12 +86,13 @@ Open **Wall simulator** from the viewport toolbar (or the "Add current item to w
 
 ## Cable management
 
-Sidebar section **04 Cable management** generates two-hole clips and simulates wall cabling:
+Sidebar section **04 Cable management** generates semi-ring cable clips and flowchart-style device links:
 
-- **Two-hole clips**: **Left/right adjacent** snaps into two diagonally adjacent holes offset 20×20 mm (the nearest left/right hole on SKÅDIS is staggered); **Up/down adjacent** snaps into two holes 40 mm apart in the same column. Choose 1–4 cables and a cable diameter (2.5–8 mm), then download the STL.
-- **Multiple cables per device**: use the `− / +` stepper in each wall item row to set its cable count (0–6). One device can feed several cables, each with a distinct color.
-- **Right-angle routing & bundling**: cables drop from the device bottom onto the slot lattice and follow 40 mm horizontal/vertical slot steps. Auto-organize uses a greedy rectilinear Steiner tree to merge strands into a shared trunk, then branches to the nearest device endpoints. Shared segments render as parallel colored strands, with clips placed along the trunk in the selected orientation.
-- **Display & export**: toggle cables/clips or re-run auto-organize at any time, and download either the current clip or both orientations separately. If no cable run matches the selected clip orientation, drag an item vertically to create one.
+- **Two semi-ring clips**: the **left/right holes semi-ring** snaps into two staggered slots offset 20×20 mm (nearest left/right columns) so vertical cables pass through; the **up/down holes semi-ring** snaps into two slots 40 mm apart in one column so horizontal cables pass through. The clip is just a half-ring with no cable-count limit, and each button downloads a flat-print-ready STL.
+- **No cables by default**: there is no per-device cable count anymore. Click **Connect two devices** to enter connect mode, click one device (highlighted as the start), then click another to create one cable. Trying the same pair again reports the existing link.
+- **Right-angle routing & bend points**: each cable drops from the device bottom to the nearest 20 mm horizontal routing lane, then turns only horizontally/vertically on the hole lattice. With a cable selected, click any empty board spot to insert a snapped bend point near that position, drag the yellow dots to move bends, and press Esc or click the list row again to deselect. Every cable has its own color.
+- **Automatic clip preview**: route preview places **left/right semi-rings** on vertical segments and **up/down semi-rings** on horizontal segments, so a turning cable shows both. Clip centres align with the matching cable direction and both hooks land in real SKÅDIS slots.
+- **Display & cleanup**: toggle **Show cables and clips** at any time; select or delete individual cables, clear all links, and removing a device also removes its attached cables.
 
 ## Parameters
 
@@ -137,9 +138,9 @@ That is pegboard slot snapping: positions are discrete mounts where all hooks en
 </details>
 
 <details>
-<summary><b>Why are no up/down clips placed?</b></summary>
+<summary><b>Why does my cable show only one kind of semi-ring clip?</b></summary>
 
-Up/down clips need a vertical cable run between two holes 40 mm apart in one column. If all devices sit at the same height, the optimal trunk is horizontal and has no vertical segments. Drag a device to a different height and the routes and clips update automatically.
+The two semi-rings match different segment directions: vertical segments need left/right semi-rings, horizontal segments need up/down semi-rings. If two devices are at the same height, the default route may be purely horizontal and shows no left/right clips. Select the cable and click the board to add a bend; once a vertical segment appears, the corresponding semi-ring is previewed automatically.
 </details>
 
 <details>
@@ -160,7 +161,7 @@ npm run preview    # preview docs/
 npm run verify     # Node geometry / STL / wall-snap checks, no browser needed
 ```
 
-`npm run verify` loads the WASM kernel directly and checks 3 types × 5 sizes for volume, single connected solid, hook lattice alignment, print orientation, binary STL structure, item height, and wall placement / snapping / alignment / board bounds. Currently **40644 checks pass**.
+`npm run verify` loads the WASM kernel directly and checks 3 types × 5 sizes for volume, single connected solid, hook lattice alignment, print orientation, binary STL structure, item height, wall placement / snapping / alignment / board bounds, plus both semi-ring clips (single solid, flat orientation, STL), empty-by-default cables, click-created links, right-angle paths, bend-point insertion and clip-to-slot alignment. Currently **40640 checks pass**.
 
 ## Dimension references
 

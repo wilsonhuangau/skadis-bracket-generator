@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { BOARD, WALL_COLORS, snapWallMount } from './wall.js';
-import { CABLE_COLORS } from './cable.js';
+import { CABLE_CLIP_TYPES, CABLE_COLORS, snapRoutePoint } from './cable.js';
 
 const CANVAS_PX_PER_MM = 2;
 
@@ -134,23 +134,51 @@ export function createPreview(container) {
 
     // --- Cable simulation ---
     const cableRoot = new THREE.Group();
+    const waypointRoot = new THREE.Group();
     cableRoot.visible = false;
+    waypointRoot.visible = false;
     scene.add(cableRoot);
+    scene.add(waypointRoot);
     const clipMaterial = new THREE.MeshStandardMaterial({
         color: 0x1e9e8b,
         roughness: 0.38,
         metalness: 0.05,
     });
     const cableMaterials = new Map();
-    let clipGeometry = null;
+    const clipGeometries = { leftRight: null, upDown: null };
+    const waypointGeometry = new THREE.SphereGeometry(1, 16, 12);
+    const waypointMaterial = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        emissive: 0xffffff,
+        emissiveIntensity: 0.3,
+        roughness: 0.35,
+        metalness: 0.04,
+    });
+    const waypointSelectedMaterial = new THREE.MeshStandardMaterial({
+        color: 0xfff1a6,
+        emissive: 0xf0b400,
+        emissiveIntensity: 0.72,
+        roughness: 0.3,
+        metalness: 0.04,
+    });
+    // Invisible, non-rendering tubes make the thin cables easy to click.
+    const cableHitMaterial = new THREE.MeshBasicMaterial({
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        colorWrite: false,
+    });
     let cableVisible = false;
+    let selectedCableId = null;
+    let connectMode = false;
+    let connectStartId = null;
 
     function cableMaterial(index) {
         if (!cableMaterials.has(index)) {
             cableMaterials.set(index, new THREE.MeshStandardMaterial({
                 color: new THREE.Color(CABLE_COLORS[index % CABLE_COLORS.length]),
                 emissive: new THREE.Color(CABLE_COLORS[index % CABLE_COLORS.length]),
-                emissiveIntensity: 0.14,
+                emissiveIntensity: 0.16,
                 roughness: 0.3,
                 metalness: 0.04,
             }));
@@ -158,50 +186,102 @@ export function createPreview(container) {
         return cableMaterials.get(index);
     }
 
-    function setCableClipMesh(mesh) {
-        disposeGroup(cableRoot, clipGeometry);
-        if (clipGeometry) clipGeometry.dispose();
-        clipGeometry = mesh ? meshToGeometry(mesh, 0) : null;
+    function setCableClipMeshes(meshes = {}) {
+        disposeGroup(cableRoot, new Set(Object.values(clipGeometries).filter(Boolean)));
+        for (const type of CABLE_CLIP_TYPES) {
+            if (clipGeometries[type]) clipGeometries[type].dispose();
+            clipGeometries[type] = meshes?.[type] ? meshToGeometry(meshes[type], 0) : null;
+        }
     }
 
-    function addCableSegment(a, b, radius, material) {
+    function addCableSegment(a, b, radius, material, cableId = null) {
         const dir = new THREE.Vector3().subVectors(b, a);
         const len = dir.length();
         if (len < 1e-6) return;
-        const cylinder = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, len, 8), material);
+        const cylinder = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, len, 10), material);
         cylinder.position.copy(a).addScaledVector(dir, 0.5);
         cylinder.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+        cylinder.castShadow = true;
         cableRoot.add(cylinder);
         for (const p of [a, b]) {
-            const joint = new THREE.Mesh(new THREE.SphereGeometry(radius, 8, 6), material);
+            const joint = new THREE.Mesh(new THREE.SphereGeometry(radius, 10, 8), material);
             joint.position.copy(p);
             cableRoot.add(joint);
+        }
+        if (cableId != null) {
+            const hit = new THREE.Mesh(new THREE.CylinderGeometry(5.2, 5.2, len, 6), cableHitMaterial);
+            hit.position.copy(cylinder.position);
+            hit.quaternion.copy(cylinder.quaternion);
+            hit.userData.cableId = cableId;
+            cableRoot.add(hit);
         }
     }
 
     function updateCables(route) {
-        disposeGroup(cableRoot, clipGeometry);
-        cableRoot.visible = wallMode && cableVisible && Boolean(route);
-        if (!cableRoot.visible) return;
-        const y = -9; // design y = 9 mm out from board front, through clip loops
-        for (const seg of route.segments) {
-            const a = new THREE.Vector3(seg.a.x, seg.a.z, y);
-            const b = new THREE.Vector3(seg.b.x, seg.b.z, y);
-            addCableSegment(a, b, seg.shared ? 1.45 : 2.0, cableMaterial(seg.colorIndex));
-        }
-        if (clipGeometry) {
-            for (const anchor of route.clipAnchors) {
-                const mesh = new THREE.Mesh(clipGeometry, clipMaterial);
+        const clipSet = new Set(Object.values(clipGeometries).filter(Boolean));
+        disposeGroup(cableRoot, clipSet);
+        disposeGroup(waypointRoot, waypointGeometry);
+        const hasSegments = Boolean(route?.segments?.length);
+        cableRoot.visible = wallMode && cableVisible && hasSegments;
+        waypointRoot.visible = wallMode && cableVisible && Boolean(route?.connections?.length);
+        if (!cableRoot.visible && !waypointRoot.visible) return;
+        const y = -9; // design y = 9 mm out from board front, through the semi-ring clips
+        if (route) {
+            for (const seg of route.segments ?? []) {
+                const a = new THREE.Vector3(seg.a.x, seg.a.z, y);
+                const b = new THREE.Vector3(seg.b.x, seg.b.z, y);
+                addCableSegment(a, b, 2.0, cableMaterial(seg.colorIndex), seg.cableId);
+            }
+            for (const anchor of route.clips ?? []) {
+                const geometry = clipGeometries[anchor.type];
+                if (!geometry) continue;
+                const mesh = new THREE.Mesh(geometry, clipMaterial);
                 mesh.position.set(anchor.x, anchor.z, 0);
                 mesh.castShadow = true;
                 cableRoot.add(mesh);
+            }
+            for (const conn of route.connections ?? []) {
+                const selected = conn.id === selectedCableId;
+                (conn.waypoints ?? []).forEach((wp, index) => {
+                    const mesh = new THREE.Mesh(
+                        waypointGeometry,
+                        selected ? waypointSelectedMaterial : waypointMaterial,
+                    );
+                    mesh.position.set(wp.x, wp.z, y);
+                    mesh.scale.setScalar(selected ? 5.0 : 3.7);
+                    mesh.userData.waypointCableId = conn.id;
+                    mesh.userData.waypointIndex = index;
+                    waypointRoot.add(mesh);
+                });
             }
         }
     }
 
     function setCableVisible(enabled) {
         cableVisible = Boolean(enabled);
-        cableRoot.visible = wallMode && cableVisible;
+        if (!cableVisible) {
+            cableRoot.visible = false;
+            waypointRoot.visible = false;
+        } else if (wallMode) {
+            cableRoot.visible = cableRoot.children.length > 0;
+            waypointRoot.visible = waypointRoot.children.length > 0;
+        }
+    }
+
+    function setCableSelection(id) {
+        selectedCableId = id ?? null;
+    }
+
+    function setConnectMode(enabled) {
+        connectMode = Boolean(enabled);
+        if (!connectMode) connectStartId = null;
+        renderer.domElement.style.cursor = connectMode ? 'crosshair' : '';
+        applyWallSelection();
+    }
+
+    function setConnectStart(id) {
+        connectStartId = id ?? null;
+        applyWallSelection();
     }
 
     let lastZBase = null;
@@ -427,9 +507,11 @@ export function createPreview(container) {
     function applyWallSelection() {
         for (const [id, entry] of wallEntries) {
             const selected = id === selectedWallId;
-            entry.ghostMat.opacity = selected ? 0.46 : 0.2;
+            const start = connectMode && id === connectStartId;
+            entry.ghostMat.opacity = selected ? 0.46 : start ? 0.38 : 0.2;
             entry.ghostMat.needsUpdate = true;
-            entry.edges.visible = selected;
+            entry.edges.visible = selected || start;
+            entry.edges.material.color.set(start ? 0x1e9e8b : 0x0a65b5);
         }
     }
 
@@ -503,6 +585,7 @@ export function createPreview(container) {
         if (!entry) return;
         disposeWallEntry(entry);
         wallEntries.delete(id);
+        if (connectStartId === id) connectStartId = null;
         if (wallEntries.size === 0) wallBoardZBase = null;
         applyWallSelection();
     }
@@ -512,6 +595,7 @@ export function createPreview(container) {
         wallEntries.clear();
         wallBoardZBase = null;
         selectedWallId = null;
+        connectStartId = null;
     }
 
     function moveWallItem(id, x, z) {
@@ -532,9 +616,15 @@ export function createPreview(container) {
     function setWallMode(enabled) {
         wallMode = Boolean(enabled);
         wallRoot.visible = wallMode;
-        cableRoot.visible = wallMode && cableVisible;
+        cableRoot.visible = wallMode && cableVisible && cableRoot.children.length > 0;
+        waypointRoot.visible = wallMode && cableVisible && waypointRoot.children.length > 0;
         bracketGroup.visible = !wallMode;
         itemGroup.visible = !wallMode;
+        if (!wallMode) {
+            connectStartId = null;
+            connectMode = false;
+            renderer.domElement.style.cursor = '';
+        }
         if (wallMode) {
             if (wallBoardZBase === null) {
                 const first = wallEntries.values().next().value;
@@ -552,6 +642,8 @@ export function createPreview(container) {
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
     const dragPlane = new THREE.Plane();
+    const waypointPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 9);
+    const boardPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
     const dragPoint = new THREE.Vector3();
     const dragState = {
         active: false,
@@ -559,6 +651,20 @@ export function createPreview(container) {
         id: null,
         offsetX: 0,
         offsetZ: 0,
+    };
+    const waypointDrag = {
+        active: false,
+        pointerId: null,
+        cableId: null,
+        index: null,
+    };
+    let emptyClick = null;
+    const cableHandlers = {
+        onSelectCable: null,
+        onConnectItem: null,
+        onBoardClick: null,
+        onWaypointMove: null,
+        onWaypointEnd: null,
     };
 
     function updateRay(event) {
@@ -583,11 +689,84 @@ export function createPreview(container) {
         return null;
     }
 
+    function pickWaypoint(event) {
+        if (!wallMode || !waypointRoot.visible || waypointRoot.children.length === 0) return null;
+        updateRay(event);
+        const hits = raycaster.intersectObjects(waypointRoot.children, true);
+        for (const hit of hits) {
+            const data = hit.object.userData;
+            if (data.waypointCableId != null) {
+                return {
+                    cableId: data.waypointCableId,
+                    index: data.waypointIndex,
+                    hit,
+                };
+            }
+        }
+        return null;
+    }
+
+    function pickCable(event) {
+        if (!wallMode || !cableRoot.visible || cableRoot.children.length === 0) return null;
+        updateRay(event);
+        const hits = raycaster.intersectObjects(cableRoot.children, true);
+        for (const hit of hits) {
+            const data = hit.object.userData;
+            if (data.cableId != null) return { cableId: data.cableId, hit };
+        }
+        return null;
+    }
+
     function onPointerDown(event) {
-        if (!wallMode || dragState.active) return;
+        if (!wallMode || dragState.active || waypointDrag.active) return;
         if (event.pointerType === 'mouse' && event.button !== 0) return;
+
+        if (connectMode) {
+            const pickedItem = pickWallItem(event);
+            if (!pickedItem) return;
+            event.stopPropagation();
+            event.stopImmediatePropagation();
+            event.preventDefault();
+            cableHandlers.onConnectItem?.(pickedItem.id);
+            return;
+        }
+
+        const pickedWaypoint = pickWaypoint(event);
+        if (pickedWaypoint) {
+            event.stopPropagation();
+            event.stopImmediatePropagation();
+            event.preventDefault();
+            cableHandlers.onSelectCable?.(pickedWaypoint.cableId);
+            waypointDrag.active = true;
+            waypointDrag.pointerId = event.pointerId;
+            waypointDrag.cableId = pickedWaypoint.cableId;
+            waypointDrag.index = pickedWaypoint.index;
+            controls.enabled = false;
+            renderer.domElement.style.cursor = 'grabbing';
+            try { renderer.domElement.setPointerCapture(event.pointerId); } catch { /* ignore */ }
+            return;
+        }
+
+        const pickedCable = pickCable(event);
+        if (pickedCable) {
+            event.stopPropagation();
+            event.stopImmediatePropagation();
+            event.preventDefault();
+            cableHandlers.onSelectCable?.(pickedCable.cableId);
+            return;
+        }
+
         const picked = pickWallItem(event);
-        if (!picked) return;
+        if (!picked) {
+            // Leave OrbitControls active; pointerup decides whether this was a click to add a bend point.
+            emptyClick = {
+                pointerId: event.pointerId,
+                x: event.clientX,
+                y: event.clientY,
+                moved: false,
+            };
+            return;
+        }
         event.stopPropagation();
         event.stopImmediatePropagation();
         event.preventDefault();
@@ -612,6 +791,15 @@ export function createPreview(container) {
     }
 
     function onPointerMove(event) {
+        if (waypointDrag.active) {
+            if (event.pointerId !== waypointDrag.pointerId) return;
+            event.preventDefault();
+            updateRay(event);
+            if (!raycaster.ray.intersectPlane(waypointPlane, dragPoint)) return;
+            const snapped = snapRoutePoint(dragPoint.x, dragPoint.y, wallBoardZBase ?? 33);
+            cableHandlers.onWaypointMove?.(waypointDrag.cableId, waypointDrag.index, snapped.x, snapped.z);
+            return;
+        }
         if (dragState.active) {
             if (event.pointerId !== dragState.pointerId) return;
             event.preventDefault();
@@ -629,8 +817,23 @@ export function createPreview(container) {
             wallHandlers.onMove?.(dragState.id, snapped.x, snapped.z);
             return;
         }
+        if (emptyClick && event.pointerId === emptyClick.pointerId) {
+            if (Math.hypot(event.clientX - emptyClick.x, event.clientY - emptyClick.y) > 4) {
+                emptyClick.moved = true;
+            }
+        }
         if (wallMode && event.buttons === 0) {
-            renderer.domElement.style.cursor = pickWallItem(event) ? 'grab' : '';
+            let cursor = '';
+            if (connectMode) {
+                cursor = pickWallItem(event) ? 'crosshair' : '';
+            } else if (pickWaypoint(event)) {
+                cursor = 'grab';
+            } else if (pickCable(event)) {
+                cursor = 'pointer';
+            } else if (pickWallItem(event)) {
+                cursor = 'grab';
+            }
+            renderer.domElement.style.cursor = cursor;
         }
     }
 
@@ -644,19 +847,67 @@ export function createPreview(container) {
         dragState.id = null;
         dragState.pointerId = null;
         controls.enabled = true;
-        renderer.domElement.style.cursor = '';
+        renderer.domElement.style.cursor = connectMode ? 'crosshair' : '';
         try { renderer.domElement.releasePointerCapture(event.pointerId); } catch { /* ignore */ }
         if (id != null && pos) wallHandlers.onMoveEnd?.(id, pos.x, pos.z);
     }
 
+    function finishWaypointDrag(event) {
+        if (!waypointDrag.active) return;
+        if (event.pointerId !== waypointDrag.pointerId) return;
+        const { cableId, index } = waypointDrag;
+        waypointDrag.active = false;
+        waypointDrag.pointerId = null;
+        waypointDrag.cableId = null;
+        waypointDrag.index = null;
+        controls.enabled = true;
+        renderer.domElement.style.cursor = connectMode ? 'crosshair' : '';
+        try { renderer.domElement.releasePointerCapture(event.pointerId); } catch { /* ignore */ }
+        cableHandlers.onWaypointEnd?.(cableId, index);
+    }
+
+    function onPointerUp(event) {
+        if (waypointDrag.active) {
+            finishWaypointDrag(event);
+            return;
+        }
+        if (dragState.active) {
+            finishDrag(event);
+            emptyClick = null;
+            return;
+        }
+        if (emptyClick && event.pointerId === emptyClick.pointerId) {
+            const info = emptyClick;
+            emptyClick = null;
+            if (!info.moved && wallMode && !connectMode) {
+                updateRay(event);
+                if (raycaster.ray.intersectPlane(boardPlane, dragPoint)) {
+                    const x = dragPoint.x;
+                    const z = dragPoint.y;
+                    if (x >= BOARD.xMin && x <= BOARD.xMax && z >= BOARD.zMin && z <= BOARD.zMax) {
+                        cableHandlers.onBoardClick?.(x, z);
+                    }
+                }
+            }
+        }
+    }
+
+    function onPointerCancel(event) {
+        emptyClick = null;
+        if (waypointDrag.active) finishWaypointDrag(event);
+        else finishDrag(event);
+    }
+
     function onPointerLeave() {
-        if (!dragState.active) renderer.domElement.style.cursor = '';
+        if (!dragState.active && !waypointDrag.active) {
+            renderer.domElement.style.cursor = connectMode ? 'crosshair' : '';
+        }
     }
 
     renderer.domElement.addEventListener('pointerdown', onPointerDown, true);
     renderer.domElement.addEventListener('pointermove', onPointerMove);
-    renderer.domElement.addEventListener('pointerup', finishDrag);
-    renderer.domElement.addEventListener('pointercancel', finishDrag);
+    renderer.domElement.addEventListener('pointerup', onPointerUp);
+    renderer.domElement.addEventListener('pointercancel', onPointerCancel);
     renderer.domElement.addEventListener('pointerleave', onPointerLeave);
 
     /* --------------------------------------------------------------- */
@@ -720,6 +971,15 @@ export function createPreview(container) {
     controls.target.set(0, 28, -45);
     controls.update();
 
+    function projectDesignPoint(x, z, out = 0) {
+        const v = new THREE.Vector3(x, z, -out).project(camera);
+        const rect = renderer.domElement.getBoundingClientRect();
+        return {
+            x: rect.left + (v.x * 0.5 + 0.5) * rect.width,
+            y: rect.top + (-v.y * 0.5 + 0.5) * rect.height,
+        };
+    }
+
     return {
         update,
         resetView,
@@ -728,8 +988,11 @@ export function createPreview(container) {
         setModelTransparent,
         setWallMode,
         setWallBoardZBase,
-        setCableClipMesh,
+        setCableClipMeshes,
         setCableVisible,
+        setCableSelection,
+        setConnectMode,
+        setConnectStart,
         updateCables,
         upsertWallItem,
         removeWallItem,
@@ -737,6 +1000,8 @@ export function createPreview(container) {
         moveWallItem,
         setWallSelection,
         setWallHandlers: (handlers) => Object.assign(wallHandlers, handlers),
+        setCableHandlers: (handlers) => Object.assign(cableHandlers, handlers),
+        projectDesignPoint,
         fitWallView: fitWallCamera,
     };
 }

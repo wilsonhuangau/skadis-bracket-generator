@@ -7,8 +7,8 @@
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <title>洞洞板支架生成器 · IKEA SKÅDIS STL</title>
     <meta name="description" content="输入物品宽度、深度和高度，为 IKEA SKÅDIS 宜家洞洞板生成极简挂钩、简约双板或全支撑托架的 3D 打印 STL 文件，并支持多物品上墙模拟。" />
-    <script type="module" crossorigin src="./assets/index-D4TzVkOf.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-BA-lktC7.css">
+    <script type="module" crossorigin src="./assets/index-BmY1EVXE.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-BdFaHcNh.css">
   </head>
   <body>
     <div id="app">
@@ -121,44 +121,27 @@
               <div class="card-head">
                 <span class="step">04</span>
                 <h2 data-i18n="cable.title">理线模拟</h2>
-                <span class="head-hint" data-i18n="cable.hint">卡扣 + 自动走线</span>
+                <span class="head-hint" data-i18n="cable.hint">流程图式连线</span>
               </div>
               <label class="toggle" id="showCablesToggle">
                 <input id="showCables" type="checkbox" checked />
                 <span class="toggle-ui" aria-hidden="true"></span>
                 <span class="toggle-text">
                   <strong data-i18n="cable.show">显示走线与理线器</strong>
-                  <small data-i18n="cable.showDesc">按直角在洞口间走线，多股线自动合并后分到最近设备</small>
+                  <small data-i18n="cable.showDesc">点选两个设备连一条线；选中线缆后点板面可加转折点</small>
                 </span>
               </label>
-              <div class="cable-block">
-                <span class="cable-label" data-i18n="cable.clipType">理线器卡扣（相邻两孔）</span>
-                <div class="segmented" id="clipTypeRow" role="radiogroup" data-i18n-aria="cable.clipType">
-                  <button type="button" class="seg-btn" id="clipHorizontalBtn" data-clip-type="horizontal" aria-pressed="true" data-i18n="cable.horizontal">左右相邻</button>
-                  <button type="button" class="seg-btn" id="clipVerticalBtn" data-clip-type="vertical" aria-pressed="false" data-i18n="cable.vertical">上下相邻</button>
-                </div>
-              </div>
-              <div class="cable-fields">
-                <label class="field field-small" for="clipChannels">
-                  <span class="field-label" data-i18n="cable.channels">可固定线数</span>
-                  <span class="input-wrap">
-                    <input id="clipChannels" type="number" inputmode="decimal" min="1" max="4" step="1" value="2" />
-                    <span class="unit" data-i18n="cable.channelUnit">股</span>
-                  </span>
-                </label>
-                <label class="field field-small" for="clipDiameter">
-                  <span class="field-label" data-i18n="cable.diameter">线径</span>
-                  <span class="input-wrap">
-                    <input id="clipDiameter" type="number" inputmode="decimal" min="2.5" max="8" step="0.5" value="4.5" />
-                    <span class="unit">mm</span>
-                  </span>
-                </label>
-              </div>
-              <div class="cable-status" id="cableStatus" hidden></div>
               <div class="cable-actions">
-                <button type="button" class="wall-add-btn" id="autoRouteBtn" data-i18n="cable.autoRoute">↻ 自动整理多股线</button>
+                <button type="button" class="wall-add-btn connect-btn" id="connectCableBtn" aria-pressed="false" data-i18n="cable.connect">＋ 连接两个设备</button>
+                <button type="button" class="btn-mini cable-clear-btn" id="clearCablesBtn" data-i18n="cable.clearAll" hidden>清空连线</button>
               </div>
-              <div class="download-bar cable-download" id="clipDownloadBar"></div>
+              <div class="cable-status" id="cableStatus"></div>
+              <div class="cable-list" id="cableList" hidden></div>
+              <div class="cable-hint" id="cableHint" hidden></div>
+              <div class="cable-block">
+                <span class="cable-label" data-i18n="cable.clipType">半圆弧环理线器（卡相邻两孔）</span>
+                <div class="clip-download-bar" id="clipDownloadBar"></div>
+              </div>
             </section>
 
             <section class="card card-quiet">

@@ -449,25 +449,17 @@ button { -webkit-tap-highlight-color: transparent; }
 /* ---------- Cable simulation ---------- */
 .cable-block { margin-top: 11px; }
 .cable-label { display: block; font-size: 11px; color: #63717f; margin-bottom: 6px; }
-.segmented { display: flex; gap: 6px; }
-.seg-btn {
-    flex: 1;
-    height: 32px;
-    border-radius: 9px;
-    border: 1px solid var(--line-strong);
-    background: var(--surface-2);
-    color: #465666;
-    font-size: 11.5px;
-    font-weight: 600;
-    cursor: pointer;
-    transition: all 0.14s;
+.cable-actions { margin-top: 9px; display: flex; align-items: center; gap: 8px; }
+.cable-actions .wall-add-btn { flex: 1; }
+.connect-btn[aria-pressed="true"] {
+    background: #e7f7f3;
+    border-color: #1e9e8b;
+    color: #117a6c;
+    box-shadow: inset 0 0 0 1px rgba(30, 158, 139, 0.25);
 }
-.seg-btn:hover { border-color: var(--blue-line); color: var(--blue); }
-.seg-btn[aria-pressed="true"] { background: var(--blue); border-color: var(--blue); color: #fff; }
-.cable-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-top: 10px; }
-.cable-fields .field-small .input-wrap { height: 36px; }
+.cable-clear-btn { flex: none; height: 36px; }
 .cable-status {
-    margin-top: 10px;
+    margin-top: 9px;
     padding: 7px 9px;
     border-radius: 9px;
     background: var(--surface-2);
@@ -475,33 +467,113 @@ button { -webkit-tap-highlight-color: transparent; }
     font-size: 10.5px;
     color: #557089;
     line-height: 1.5;
+    font-variant-numeric: tabular-nums;
 }
+.cable-status:empty { display: none; }
 .cable-status b { color: #1f5a87; font-weight: 650; }
-.cable-actions { margin-top: 8px; }
-.cable-download { padding: 8px 0 0; background: none; gap: 6px; }
-.cable-download .btn-primary { padding: 9px 12px; }
-.cable-download .btn-icon { width: 28px; height: 28px; }
-.cable-download .btn-copy strong { font-size: 12.5px; }
-.wall-cables {
-    flex: none;
+.cable-status.is-connect { background: #eaf8f4; border-color: #b8e4da; color: #176d62; }
+.cable-status.is-warn { background: #fff8ed; border-color: #f0d8b4; color: #7a5a28; }
+.cable-list {
+    margin-top: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    max-height: 178px;
+    overflow-y: auto;
+}
+.cable-row {
+    display: flex;
+    align-items: stretch;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--surface-2);
+    overflow: hidden;
+    transition: border-color 0.14s, box-shadow 0.14s;
+}
+.cable-row.is-selected {
+    border-color: #e0a63a;
+    box-shadow: 0 0 0 2px rgba(240, 180, 0, 0.16);
+    background: #fffaf0;
+}
+.cable-pick {
+    flex: 1;
+    min-width: 0;
     display: flex;
     align-items: center;
-    gap: 2px;
-    border-left: 1px solid var(--line);
-    padding: 0 3px;
-}
-.wall-cable-btn {
-    width: 20px;
-    height: 100%;
+    gap: 8px;
+    padding: 7px 8px;
     border: none;
     background: transparent;
-    color: #7a8895;
-    font-size: 14px;
-    line-height: 1;
+    text-align: left;
+    cursor: pointer;
+    color: #435466;
+}
+.cable-pick:hover { background: #f5faff; }
+.cable-dot {
+    flex: none;
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85), 0 1px 3px rgba(20, 40, 60, 0.25);
+}
+.cable-row-body { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.cable-row-body strong { font-size: 11.5px; font-weight: 650; color: #31485c; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cable-row-body small { font-size: 10px; color: #738390; }
+.cable-del {
+    flex: none;
+    width: 28px;
+    border: none;
+    border-left: 1px solid var(--line);
+    background: transparent;
+    color: #8794a0;
+    font-size: 15px;
     cursor: pointer;
 }
-.wall-cable-btn:hover { color: var(--blue); background: #f5faff; }
-.wall-cable-count { font-size: 10.5px; color: #435466; min-width: 15px; text-align: center; font-variant-numeric: tabular-nums; }
+.cable-del:hover { color: #b3402e; background: #fff3f0; }
+.cable-hint {
+    margin-top: 7px;
+    padding: 6px 9px;
+    border-radius: 9px;
+    background: #fff8e8;
+    border: 1px solid #f0dfbb;
+    color: #745d2d;
+    font-size: 10.5px;
+    line-height: 1.5;
+}
+.clip-download-bar { display: flex; flex-direction: column; gap: 6px; }
+.clip-download-btn {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    padding: 8px 10px;
+    border-radius: 11px;
+    border: 1px solid var(--line-strong);
+    background: #fff;
+    color: #31485c;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 0.14s, box-shadow 0.14s, transform 0.1s;
+}
+.clip-download-btn:hover { border-color: var(--blue-line); box-shadow: 0 4px 12px rgba(25, 60, 95, 0.08); }
+.clip-download-btn:active { transform: translateY(1px); }
+.clip-download-icon {
+    flex: none;
+    width: 34px;
+    height: 30px;
+    border-radius: 9px;
+    background: #eaf7f4;
+    color: #151e27;
+    display: grid;
+    place-items: center;
+    font-size: 19px;
+    line-height: 1;
+}
+.clip-download-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.clip-download-copy strong { font-size: 11.5px; font-weight: 650; color: #2d465c; }
+.clip-download-copy small { font-size: 10px; color: #738390; line-height: 1.35; }
+.clip-download-arrow { flex: none; color: #7d93a7; display: grid; place-items: center; }
+.clip-download-arrow svg { width: 15px; height: 15px; }
 
 /* ---------- Summary ---------- */
 .summary {
@@ -585,7 +657,7 @@ button { -webkit-tap-highlight-color: transparent; }
 }
 .btn-primary:hover { filter: brightness(1.04); box-shadow: 0 10px 22px rgba(0, 88, 163, 0.28); }
 .btn-primary:active { transform: translateY(1px); }
-.btn-primary:focus-visible, .btn-mini:focus-visible, .preset:focus-visible, .type-card:focus-visible, .vp-btn:focus-visible, .wall-pick:focus-visible, .wall-del:focus-visible, .wall-gear:focus-visible, .wall-cable-btn:focus-visible, .seg-btn:focus-visible, .wall-add-btn:focus-visible, .wall-clear:focus-visible, .lang-btn:focus-visible {
+.btn-primary:focus-visible, .btn-mini:focus-visible, .preset:focus-visible, .type-card:focus-visible, .vp-btn:focus-visible, .wall-pick:focus-visible, .wall-del:focus-visible, .wall-gear:focus-visible, .cable-pick:focus-visible, .cable-del:focus-visible, .clip-download-btn:focus-visible, .wall-add-btn:focus-visible, .wall-clear:focus-visible, .lang-btn:focus-visible {
     outline: 3px solid rgba(0, 88, 163, 0.35);
     outline-offset: 2px;
 }
